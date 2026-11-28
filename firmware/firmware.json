@@ -2,12 +2,12 @@
   "boards": {
     "v2": {
       "name": "New board",
-      "version": "2.9.10",
-      "date": "2026-11-19",
-      "url": "https://github.com/mountainlabs-dev/odak-gui/releases/download/firmware-v2-2.9.10/odak-v2-2.9.10.uf2",
-      "sha256": "89c8c813bd78d1e6a6f97f013734fde486384a2ae04b3b58c4a30891f5af7061",
-      "notes": "The home page headline and the big number now always name the same pollutant (the worst one)\nDust/smoke advice is now \"Turn on purifier\"",
-      "notes_tr": "Ana sayfadaki başlık ve büyük sayı artık her zaman aynı kirleticiyi (en kötüsünü) gösterir\nToz/duman önerisi artık \"Temizleyici aç\""
+      "version": "2.9.11",
+      "date": "2026-11-28",
+      "url": "https://github.com/mountainlabs-dev/odak-gui/releases/download/firmware-v2-2.9.11/odak-v2-2.9.11.uf2",
+      "sha256": "206d4bdda1078c71b64970ad864d81ccd14188700a8911deae877033ef26254a",
+      "notes": "Fixes Odak freezing after being shaken; it now recovers by itself\nThe setup now always shows the Date & Time step",
+      "notes_tr": "Odak sarsıldıktan sonra donma sorunu giderildi; artık kendiliğinden toparlanır\nKurulumda Tarih ve Saat adımı artık her zaman gösterilir"
     },
     "v1": {
       "name": "Original board",
