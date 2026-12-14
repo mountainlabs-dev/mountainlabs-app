@@ -21,7 +21,7 @@ checks its SHA-256 and flashes it. It reads the list of firmware from one JSON f
 `firmware/firmware.json` on the `main` branch of this repository (public), read by the app from:
 
 ```
-https://raw.githubusercontent.com/mountainlabs-dev/odak-gui/main/firmware/firmware.json
+https://raw.githubusercontent.com/mountainlabs-dev/mountainlabs-app/main/firmware/firmware.json
 ```
 
 Format:
@@ -33,7 +33,7 @@ Format:
       "name": "New board",
       "version": "2.9.5",
       "date": "2026-10-24",
-      "url": "https://github.com/mountainlabs-dev/odak-gui/releases/download/firmware-v2-2.9.5/odak-v2-2.9.5.uf2",
+      "url": "https://github.com/mountainlabs-dev/mountainlabs-app/releases/download/firmware-v2-2.9.5/odak-v2-2.9.5.uf2",
       "sha256": "…64 hex characters…",
       "notes": "Air Coach action cards\nMeasurements no longer stop until a button press",
       "notes_tr": "Hava Koçu öneri kartları\nÖlçümler artık bir düğmeye basılana kadar durmaz"

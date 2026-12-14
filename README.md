@@ -32,7 +32,7 @@ A desktop application built with Electron for interfacing with ODAK Air Quality 
 
 1. Clone the repository
 ```bash
-git clone https://github.com/mountainlabs-dev/odak-gui.git
+git clone https://github.com/mountainlabs-dev/mountainlabs-app.git
 cd odak-gui
 ```
 
@@ -212,7 +212,7 @@ Odak firmware files are published as `firmware-*` releases of this repository; s
 
 ## Contributing
 
-Issues and pull requests are welcome at https://github.com/mountainlabs-dev/odak-gui.
+Issues and pull requests are welcome at https://github.com/mountainlabs-dev/mountainlabs-app.
 Every pull request is built for Linux and Windows by GitHub Actions. Please test changes with a
 real Odak when they touch the serial connection or firmware updates.
 

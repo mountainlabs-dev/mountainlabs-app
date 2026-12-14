@@ -26,8 +26,8 @@ description: |
   and make sure your user is in the "dialout" group (sudo usermod -aG dialout $USER, then log in again).
 website: https://mountainlabs.io
 contact: https://mountainlabs.io
-source-code: https://github.com/mountainlabs-dev/odak-gui
-issues: https://github.com/mountainlabs-dev/odak-gui/issues
+source-code: https://github.com/mountainlabs-dev/mountainlabs-app
+issues: https://github.com/mountainlabs-dev/mountainlabs-app/issues
 license: MIT
 icon: snap/gui/odak-gui.png
 

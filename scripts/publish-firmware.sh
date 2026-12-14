@@ -9,7 +9,7 @@
 # the app reads the list from there. Needs: gh (logged in), node, sha256sum.
 set -euo pipefail
 
-REPO=mountainlabs-dev/odak-gui
+REPO=mountainlabs-dev/mountainlabs-app
 die() { echo "error: $*" >&2; exit 1; }
 
 [ $# -ge 3 ] || die "usage: $0 <v1|v2> <version> <file.uf2> \"<notes>\""

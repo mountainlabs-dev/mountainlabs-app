@@ -1,7 +1,7 @@
 # Odak firmware
 
 `firmware.json` lists the newest firmware for each Odak board. The desktop app reads it from
-`https://raw.githubusercontent.com/mountainlabs-dev/odak-gui/main/firmware/firmware.json`
+`https://raw.githubusercontent.com/mountainlabs-dev/mountainlabs-app/main/firmware/firmware.json`
 to offer updates; the `.uf2` files are attached to the `firmware-*` releases of this repository.
 
 | Board | Firmware line | How to tell |

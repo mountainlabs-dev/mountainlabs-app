@@ -4,7 +4,7 @@
       "name": "New board",
       "version": "2.9.20",
       "date": "2026-12-13",
-      "url": "https://github.com/mountainlabs-dev/odak-gui/releases/download/firmware-v2-2.9.20/odak-v2-2.9.20.uf2",
+      "url": "https://github.com/mountainlabs-dev/mountainlabs-app/releases/download/firmware-v2-2.9.20/odak-v2-2.9.20.uf2",
       "sha256": "5239050ae7b12f8f79191c29b4256e143f0a7ba5e70086a04ff04a335ef10d0e",
       "notes": "New Bird page: a canary that grows with your air\nGerman and Japanese languages\nNew Last 30 days report page\nHome page shows an Indoor Air Quality index; VOC as TVOC in mg/m³\nNew air limits on every screen and in the Air Coach: CO2 950 / 1200 ppm (EN 16798-1), TVOC 0.50 / 0.95 mg/m³, PM on WHO 2021\nStored data is protected with a hash chain\nMore stable: the watchdog keeps running in sleep",
       "notes_tr": "Yeni Kuş sayfası: havanızla büyüyen bir kanarya\nAlmanca ve Japonca dil desteği\nYeni Son 30 gün rapor sayfası\nAnasayfada İç Hava Kalitesi indeksi; VOC artık mg/m³ TVOC olarak\nTüm ekranlarda ve Hava Koçu'nda yeni sınırlar: CO2 950 / 1200 ppm (EN 16798-1), TVOC 0,50 / 0,95 mg/m³, PM için WHO 2021\nKaydedilen veriler hash zinciriyle korunuyor\nDaha kararlı: watchdog uykuda da çalışıyor"
@@ -13,7 +13,7 @@
       "name": "Original board",
       "version": "1.7.6",
       "date": "2026-11-19",
-      "url": "https://github.com/mountainlabs-dev/odak-gui/releases/download/firmware-v1-1.7.6/odak-v1-1.7.6.uf2",
+      "url": "https://github.com/mountainlabs-dev/mountainlabs-app/releases/download/firmware-v1-1.7.6/odak-v1-1.7.6.uf2",
       "sha256": "e87e1791ba01f1959f8625901ccd59e44e3ad1bb05686a1eaf97002aa3f3cf9d",
       "notes": "The home page headline and the big number now always name the same pollutant (the worst one)",
       "notes_tr": "Ana sayfadaki başlık ve büyük sayı artık her zaman aynı kirleticiyi (en kötüsünü) gösterir"

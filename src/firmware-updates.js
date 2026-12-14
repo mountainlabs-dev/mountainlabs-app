@@ -17,7 +17,7 @@ const fs = require('fs');
 const path = require('path');
 
 // firmware/firmware.json on the main branch of the public odak-gui repository
-const DEFAULT_MANIFEST_URL = 'https://raw.githubusercontent.com/mountainlabs-dev/odak-gui/main/firmware/firmware.json';
+const DEFAULT_MANIFEST_URL = 'https://raw.githubusercontent.com/mountainlabs-dev/mountainlabs-app/main/firmware/firmware.json';
 const manifestUrl = () => process.env.ODAK_FIRMWARE_MANIFEST || DEFAULT_MANIFEST_URL;
 const TIMEOUT_MS = 15000;
 
