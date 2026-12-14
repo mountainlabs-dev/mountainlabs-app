@@ -42,8 +42,11 @@ function crc32(buf) {
   return (c ^ 0xffffffff) >>> 0;
 }
 
-/** ZIP item name of a part (OPC): '/'-separated, characters outside the allowed set percent-encoded. */
-const zipName = (rel) => rel.split('/').map((seg) => seg.replace(/[^A-Za-z0-9\-._~!$&'()*+,;=:@]/g,
+/** ZIP item name of a part: '/'-separated, with the characters Microsoft's packager percent-encodes
+ *  (the MSIX SDK's list, plus anything outside printable ASCII) encoded. The block map keeps the plain
+ *  name; if the two don't decode to the same name, the Store rejects the package (APPX_E_INVALID_BLOCKMAP:
+ *  "Payload file not described in AppxBlockMap.xml"), as it did for '@serialport+bindings-cpp.node'. */
+const zipName = (rel) => rel.split('/').map((seg) => seg.replace(/[^\x21-\x7e]|[ !#$%&'()+,;=@[\]{}]/gu,
   (ch) => [...Buffer.from(ch, 'utf8')].map((b) => `%${b.toString(16).toUpperCase().padStart(2, '0')}`).join(''))).join('/');
 const xmlEscape = (v) => String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 

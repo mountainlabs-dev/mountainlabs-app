@@ -1,6 +1,6 @@
 /**
- * Insights: day / week / month / 6-month views of the measurements stored on the
- * device, and what the Air Coach did with them.
+ * The air model shared by Today and Analyses: ratings, risk levels, parts of the day, the Air
+ * Coach's actions, and reading history files.
  *
  * Ratings, risks, phases and days follow the firmware so the app and the device
  * agree:
@@ -10,9 +10,6 @@
  *   myday_screen.cpp  — tile order and the tip
  * A night's sleep belongs to the day you wake up into (Fri 23:00 – Sat 07:00 is
  * Saturday's sleep).
- *
- * All days are summarised once when data or the schedule changes (HistoryIndex),
- * so moving between views over six months of data stays instant.
  */
 
 import { t, lang, locale } from '../i18n.js';
@@ -20,49 +17,97 @@ import { t, lang, locale } from '../i18n.js';
 // ─── Parts of the day, levels, metrics ──────────────────────────────────────
 // Phase index = firmware Schedule::Phase - 1
 export const PHASES = [
-  { key: 'wake', name: t('Wake'), icon: 'bi-sunrise', color: '#f2b632' },
-  { key: 'focus', name: t('Focus'), icon: 'bi-laptop', color: '#3a8dff' },
-  { key: 'rest', name: t('Rest'), icon: 'bi-cup-hot', color: '#20a671' },
-  { key: 'sleep', name: t('Sleep'), icon: 'bi-moon-stars', color: '#6f42c1' },
+  { key: 'wake', name: t('Wake'), color: '#E0A93B', tint: '#FBF3E2' },
+  { key: 'focus', name: t('Focus'), color: '#4F7FC4', tint: '#EAF0F8' },
+  { key: 'rest', name: t('Rest'), color: '#3E8E5E', tint: '#E8F2EC' },
+  { key: 'sleep', name: t('Sleep'), color: '#6B5AA6', tint: '#EEEAF6' },
 ];
 // Display order of a day, as on the device: sleep, wake, focus, rest
 export const DAY_ORDER = [3, 0, 1, 2];
 
 export const LEVELS = [
-  { name: t('Good'), color: '#2fb380' },
-  { name: t('Fair'), color: '#f2c94c' },
-  { name: t('Poor'), color: '#f2994a' },
-  { name: t('Bad'), color: '#e5484d' },
+  { name: t('Good'), color: '#2E7D4F' },
+  { name: t('Fair'), color: '#B8AE6A' },
+  { name: t('Poor'), color: '#C98A2E' },
+  { name: t('Bad'), color: '#C9534A' },
 ];
-const DRIVER_NAMES = ['CO₂', 'PM2.5', 'VOC'];
-const CO2_TIPS = ['Air the room after waking up', 'Air the room before focus time', 'Open a window in the evening', 'Air the room before bed'].map((tip) => t(tip));
 
 export const METRICS = {
   // limits: [value, level reached above it], drawn as dashed lines
-  co2: { label: 'CO₂', unit: 'ppm', digits: 0, limits: [[800, 1], [1000, 2], [1400, 3]] },
-  pm25: { label: 'PM2.5', unit: 'µg/m³', digits: 1, limits: [[12, 1], [35, 2], [55, 3]] },
-  voc: { label: t('VOC index'), unit: '', digits: 0, limits: [[150, 1], [200, 3]] },
+  // Leaf limits from THRESHOLDS.md (firmware air_limits.h, v2.9.20): half leaf, black leaf, bad
+  iaq: { label: 'IAQ', unit: '', digits: 0, limits: [[50, 1], [100, 2]] },
+  co2: { label: 'CO₂', unit: 'ppm', digits: 0, limits: [[950, 1], [1200, 2]] },
+  pm25: { label: 'PM2.5', unit: 'µg/m³', digits: 1, limits: [[15, 1], [37.5, 2], [75, 3]] },
+  voc: { label: 'TVOC', unit: 'mg/m³', digits: 2, limits: [[0.5, 1], [0.95, 2]] },
   temp: { label: t('Temperature'), unit: '°C', digits: 1 },
   hum: { label: t('Humidity'), unit: '%', digits: 0 },
+  pressure: { label: t('Pressure'), unit: 'hPa', digits: 0 },
 };
-const METRIC_KEYS = Object.keys(METRICS);
 
-// ─── Air quality rating (day_analysis.cpp) ──────────────────────────────────
-const co2Level = (ppm) => (ppm <= 800 ? 0 : ppm <= 1000 ? 1 : ppm <= 1400 ? 2 : 3);
-const pmLevel = (ugm3) => (ugm3 <= 12 ? 0 : ugm3 <= 35 ? 1 : ugm3 <= 55 ? 2 : 3);
-const vocLevel = (index) => (index <= 150 ? 0 : index <= 200 ? 1 : 3);
+// ─── Leaf levels (THRESHOLDS.md; firmware air_limits.h) ──────────────────────
+// 0 white leaf (Good), 1 half leaf (Fair), 2 black leaf (Poor), 3 Bad. VOC has no level 3.
+// CO₂: EN 16798-1 categories I / II over 400 ppm outdoor air; 1200 ppm itself is already black.
+const co2Level = (ppm) => (ppm <= 950 ? 0 : ppm < 1200 ? 1 : ppm <= 5000 ? 2 : 3);
+// PM2.5 and PM1: WHO 2021 24-hour AQG / interim target 3 / interim target 1
+const pmLevel = (ugm3) => (ugm3 <= 15 ? 0 : ugm3 <= 37.5 ? 1 : ugm3 <= 75 ? 2 : 3);
+const pm10Level = (ugm3) => (ugm3 <= 45 ? 0 : ugm3 <= 75 ? 1 : ugm3 <= 150 ? 2 : 3);
+// TVOC in mg/m³ (tvocOf): RESET Air / WELL 0.50, UBA AIR 0.95; VOC has no level 3
+const vocLevel = (mg) => (mg <= 0.5 ? 0 : mg <= 0.95 ? 1 : 2);
 
-const METRIC_LEVEL = { co2: co2Level, pm25: pmLevel, voc: vocLevel };
-const NEUTRAL_COLOR = '#a9b7c6';
+/** Level 0-3 of one value for the metrics that have a leaf (CO₂, PM, VOC). */
+export const METRIC_LEVEL = { iaq: (v) => iaqLevel(v), co2: co2Level, pm25: pmLevel, pm1: pmLevel, pm10: pm10Level, voc: vocLevel };
 
-/** Colour for an average of one metric. Temperature and humidity have no air rating, so stay neutral. */
-function metricColor(metric, value) {
-  const level = METRIC_LEVEL[metric];
-  return level ? LEVELS[level(value)].color : NEUTRAL_COLOR;
+/**
+ * TVOC in mg/m³ from the SGP40's VOC index (Sensirion, WELL conversion), null without one.
+ * Rounded up to 2 decimals, so the number always matches the leaf (index 190 → 0.50, 191 → 0.51).
+ */
+export function tvocOf(index) {
+  if (!(index > 0)) return null;
+  const mg = ((Math.log(501 - Math.min(index, 500)) - 6.24) * -996.94) / 1000;
+  return Math.ceil(mg * 100 - 1e-9) / 100;
 }
 
-/** Worst of the three; voc < 0 means no VOC data. Driver: 0 CO2, 1 PM, 2 VOC. */
-export function rate(co2, pm25, voc) {
+// ─── IAQ index 0-500 (THRESHOLDS.md §4) ───────────────────────────────────────
+// Each pollutant gets a sub-index, linear between these points; the IAQ is the highest.
+// PM1 does not count; 300 (dust only) is where Odak shows "Danger!".
+const IAQ_POINTS = {
+  co2: [[400, 0], [950, 50], [1200, 100], [5000, 500]],
+  pm25: [[0, 0], [15, 50], [37.5, 100], [112.5, 300], [187.5, 500]],
+  pm10: [[0, 0], [45, 50], [75, 100], [225, 300], [375, 500]],
+  tvoc: [[0, 0], [0.5, 50], [0.95, 100], [6.2, 500]],
+};
+function subIndex(points, v) {
+  if (v <= points[0][0]) return 0;
+  for (let i = 1; i < points.length; i++) {
+    const [x1, y1] = points[i];
+    if (v <= x1) { const [x0, y0] = points[i - 1]; return y0 + ((v - x0) / (x1 - x0)) * (y1 - y0); }
+  }
+  return 500;
+}
+
+/** IAQ of one sample (needs CO₂), null without one. Kept inside the band of its leaf, so it always matches it. */
+export function iaqOf(s) {
+  if (!s || !(s.co2 > 0)) return null;
+  const tvoc = s.voc > 0 ? tvocOf(s.voc) : null;
+  const pm25 = Number.isFinite(s.pm25) ? s.pm25 : 0;
+  const pm10 = Number.isFinite(s.pm10) ? s.pm10 : -1;
+  let iaq = Math.max(subIndex(IAQ_POINTS.co2, s.co2), subIndex(IAQ_POINTS.pm25, pm25),
+    pm10 >= 0 ? subIndex(IAQ_POINTS.pm10, pm10) : 0, tvoc !== null ? subIndex(IAQ_POINTS.tvoc, tvoc) : 0);
+  iaq = Math.min(500, Math.ceil(iaq - 1e-9));
+  const leaf = rate(s.co2, pm25, tvoc === null ? -1 : tvoc, pm10).level;
+  if (leaf === 0) return Math.min(iaq, 50);
+  if (leaf === 1) return Math.min(Math.max(iaq, 51), 99);
+  return Math.max(iaq, 100);
+}
+
+/** Leaf of an IAQ value: 0-50 white, 51-99 half, 100 and up black. */
+const iaqLevel = (v) => (v <= 50 ? 0 : v < 100 ? 1 : 2);
+
+/**
+ * Worst leaf of the pollutants, as on Odak's screen; voc is TVOC in mg/m³; voc / pm10 < 0 mean no data.
+ * Driver: 0 CO₂, 1 PM2.5, 2 VOC, 3 PM10.
+ */
+export function rate(co2, pm25, voc, pm10 = -1) {
   let level = co2Level(co2);
   let driver = 0;
   const pm = pmLevel(pm25);
@@ -70,6 +115,10 @@ export function rate(co2, pm25, voc) {
   if (voc >= 0) {
     const v = vocLevel(voc);
     if (v > level) { level = v; driver = 2; }
+  }
+  if (pm10 >= 0) {
+    const p = pm10Level(pm10);
+    if (p > level) { level = p; driver = 3; }
   }
   return { level, driver };
 }
@@ -86,25 +135,25 @@ export const PRIORITIES = [
 const band = (v, l1, l2, l3) => (v > l3 ? 3 : v > l2 ? 2 : v > l1 ? 1 : 0);
 
 /** Risk level 0-3 for one sample, as the firmware computes it. */
-function riskLevels(s) {
+export function riskLevels(s) {
   const voc = s.voc > 0 ? s.voc : 0;
   const rh = Number.isFinite(s.hum) ? s.hum : 45;
   const temp = Number.isFinite(s.temp) ? s.temp : 22;
   const pm10 = Number.isFinite(s.pm10) ? s.pm10 : 0;
 
-  let allergy = Math.max(band(s.pm25, 12, 25, 35), band(pm10, 45, 100, 150), band(rh, 50, 60, 70));
-  if (voc) allergy = Math.max(allergy, band(voc, 150, 200, 300));
+  // Pollutants use the leaf levels (THRESHOLDS.md §5), climate the coach's own bands
+  const co2 = co2Level(s.co2);
+  const pm = pmLevel(s.pm25);
+  const vocLeaf = voc ? vocLevel(tvocOf(voc)) : 0;
 
-  let infection = band(s.co2, 800, 1000, 1400);
-  if ((rh < 40 || s.pm25 > 35) && infection < 3) infection++;
+  const allergy = Math.max(pm, pm10Level(pm10), band(rh, 50, 60, 70), vocLeaf);
 
-  let fatigue = band(s.co2, 1000, 1400, 2000);
-  if (voc) fatigue = Math.max(fatigue, voc > 250 ? 2 : voc > 150 ? 1 : 0);
-  fatigue = Math.max(fatigue, s.pm25 > 55 ? 2 : s.pm25 > 35 ? 1 : 0, temp > 28 ? 2 : temp > 26 ? 1 : 0, rh < 30 ? 1 : 0);
+  let infection = co2;
+  if ((rh < 40 || pm >= 2) && infection < 3) infection++;
 
-  let focus = band(s.co2, 800, 1000, 1400);
-  if (voc) focus = Math.max(focus, voc > 250 ? 2 : voc > 150 ? 1 : 0);
-  focus = Math.max(focus, temp > 27 ? 2 : (temp > 25 || temp < 20) ? 1 : 0);
+  const fatigue = Math.max(co2, vocLeaf, Math.max(0, pm - 1), temp > 28 ? 2 : temp > 26 ? 1 : 0, rh < 30 ? 1 : 0);
+
+  const focus = Math.max(co2, vocLeaf, temp > 27 ? 2 : (temp > 25 || temp < 20) ? 1 : 0);
 
   return [allergy, infection, fatigue, focus];
 }
@@ -137,7 +186,7 @@ export const ACTIONS = {
   R2: { text: t('A short walk outside'), kind: 'Before rest', risks: [2, 3] },
   R3: { text: t('Air the room after dinner'), kind: 'Before rest', risks: [1, 2] },
 };
-const actionInfo = (code) => ACTIONS[code] || { text: code, kind: '', risks: [] };
+export const actionInfo = (code) => ACTIONS[code] || { text: code, kind: '', risks: [] };
 
 /** Parse $CARE_LOG rows ("2026-10-17 22:42,S4,pm25,2,none,pending") into entries. */
 export function parseCareLog(lines) {
@@ -155,89 +204,18 @@ export function parseCareLog(lines) {
 }
 
 // ─── Values and statistics ──────────────────────────────────────────────────
-function metricValue(sample, metric) {
+export function metricValue(sample, metric) {
   const v = sample[metric];
   if (v === undefined || v === null || Number.isNaN(v)) return null;
   if (metric === 'voc' && v <= 0) return null;  // VOC index 0 = no data
   return v;
 }
 
-function formatMetric(value, metric, withUnit = true) {
+export function formatMetric(value, metric, withUnit = true) {
   if (value === null || value === undefined) return '—';
   const m = METRICS[metric];
   const text = value.toFixed(m.digits);
   return withUnit && m.unit ? `${text} ${m.unit}` : text;
-}
-
-class Stats {
-  constructor() {
-    this.n = 0; this.co2 = 0; this.pm = 0; this.voc = 0; this.vocN = 0;
-    this.above1000 = 0; this.good = 0;
-  }
-  add(s) {
-    this.n++;
-    this.co2 += s.co2;
-    this.pm += s.pm25;
-    if (s.voc > 0) { this.voc += s.voc; this.vocN++; }
-    if (s.co2 > 1000) this.above1000++;
-    if (rate(s.co2, s.pm25, s.voc > 0 ? s.voc : -1).level === 0) this.good++;
-  }
-  merge(o) {
-    this.n += o.n; this.co2 += o.co2; this.pm += o.pm; this.voc += o.voc; this.vocN += o.vocN;
-    this.above1000 += o.above1000; this.good += o.good;
-  }
-  get empty() { return this.n === 0; }
-  get avgCo2() { return this.n ? this.co2 / this.n : 0; }
-  get avgPm() { return this.n ? this.pm / this.n : 0; }
-  get avgVoc() { return this.vocN ? this.voc / this.vocN : -1; }
-  rating() { return rate(this.avgCo2, this.avgPm, this.avgVoc); }
-  level() { return this.empty ? null : this.rating().level; }
-  driverValue(driver) {
-    return driver === 1 ? `${this.avgPm.toFixed(0)} µg/m³` : driver === 2 ? t('index {value}', { value: this.avgVoc.toFixed(0) }) : `${this.avgCo2.toFixed(0)} ppm`;
-  }
-}
-
-/** Running min / sum / max of every metric. */
-class MetricAcc {
-  constructor() { for (const k of METRIC_KEYS) this[k] = { n: 0, sum: 0, min: Infinity, max: -Infinity }; }
-  add(s) {
-    for (const k of METRIC_KEYS) {
-      const v = metricValue(s, k);
-      if (v === null) continue;
-      const a = this[k];
-      a.n++; a.sum += v;
-      if (v < a.min) a.min = v;
-      if (v > a.max) a.max = v;
-    }
-  }
-  merge(o) {
-    for (const k of METRIC_KEYS) {
-      const a = this[k]; const b = o[k];
-      a.n += b.n; a.sum += b.sum; a.min = Math.min(a.min, b.min); a.max = Math.max(a.max, b.max);
-    }
-  }
-  get(k) { const a = this[k]; return a.n ? { n: a.n, avg: a.sum / a.n, min: a.min, max: a.max } : null; }
-}
-
-/** Everything known about a period: air rating, metrics, risk exposure, coach log. */
-class PeriodAgg {
-  constructor() {
-    this.stats = new Stats();
-    this.phases = PHASES.map(() => new Stats());
-    this.metrics = new MetricAcc();
-    this.phaseMetrics = PHASES.map(() => new MetricAcc());
-    this.riskHigh = [0, 0, 0, 0];  // samples with raised exposure (risk level >= 1)
-    this.riskN = [0, 0, 0, 0];
-    this.care = [];
-  }
-  merge(o) {
-    this.stats.merge(o.stats);
-    this.phases.forEach((p, i) => p.merge(o.phases[i]));
-    this.metrics.merge(o.metrics);
-    this.phaseMetrics.forEach((p, i) => p.merge(o.phaseMetrics[i]));
-    for (let i = 0; i < 4; i++) { this.riskHigh[i] += o.riskHigh[i]; this.riskN[i] += o.riskN[i]; }
-    this.care.push(...o.care);
-  }
 }
 
 // ─── History parsing ────────────────────────────────────────────────────────
@@ -331,17 +309,12 @@ export function parseImportFile(text, fileName) {
 }
 
 // ─── Dates and schedule days ────────────────────────────────────────────────
-const startOfDay = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
-const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
-const startOfWeek = (d) => addDays(startOfDay(d), -((d.getDay() + 6) % 7));  // Monday
-const startOfMonth = (d) => new Date(d.getFullYear(), d.getMonth(), 1);
-const addMonths = (d, n) => new Date(d.getFullYear(), d.getMonth() + n, 1);
+export const startOfDay = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
+export const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
 export const isoDate = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-const fromIso = (s) => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
-const fmt = (d, opts) => d.toLocaleDateString(locale, opts);
-/** "67%" in English, "%67" in Turkish. */
-const percent = (n) => (lang === 'tr' ? `%${n}` : `${n}%`);
-const hhmm = (minutes) => `${String(Math.floor(minutes / 60) % 24).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
+/** "67%" in English, "%67" in Turkish, "67 %" in German. */
+export const percent = (n) => (lang === 'tr' ? `%${n}` : lang === 'de' ? `${n}\u00a0%` : `${n}%`);
+export const hhmm = (minutes) => `${String(Math.floor(minutes / 60) % 24).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
 
 /** Weekday or weekend plan for a local date (Sat/Sun = weekend), like Schedule::profileAt. */
 export function profileFor(date) {
@@ -382,7 +355,7 @@ export function scheduleDay(t, schedule) {
 }
 
 /** First and last moment (ms) of a schedule day. */
-function dayWindow(day, schedule) {
+export function dayWindow(day, schedule) {
   if (!schedule) return [day.getTime(), addDays(day, 1).getTime()];
   const key = isoDate(day);
   const plan = schedule[profileFor(day)];
@@ -395,80 +368,12 @@ function dayWindow(day, schedule) {
   return [start, end];
 }
 
-function escapeHtml(text) {
+export function escapeHtml(text) {
   return String(text).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
-// ─── Index: one summary per schedule day ────────────────────────────────────
-export class HistoryIndex {
-  constructor(samples, care, schedule) {
-    this.samples = samples;
-    this.schedule = schedule;
-    this.days = new Map();       // 'YYYY-MM-DD' -> PeriodAgg (+ first / last sample index)
-    let current = null; let currentKey = null;
-    samples.forEach((s, i) => {
-      const day = scheduleDay(s.t, schedule);
-      const key = isoDate(day);
-      if (key !== currentKey) {
-        current = this.days.get(key);
-        if (!current) {
-          current = new PeriodAgg();
-          current.date = day;
-          current.first = i;
-          this.days.set(key, current);
-        }
-        currentKey = key;
-      }
-      current.last = i;
-      current.stats.add(s);
-      current.metrics.add(s);
-      const p = schedule ? phaseAt(new Date(s.t), schedule) : -1;
-      if (p >= 0) { current.phases[p].add(s); current.phaseMetrics[p].add(s); }
-      const risks = riskLevels(s);
-      for (let r = 0; r < 3; r++) {
-        current.riskN[r]++;
-        if (risks[r] >= 1) current.riskHigh[r]++;
-      }
-      // Focus risk counts during focus time (or all day without a schedule)
-      if (p === 1 || p < 0) {
-        current.riskN[3]++;
-        if (risks[3] >= 1) current.riskHigh[3]++;
-      }
-    });
-    for (const entry of care || []) {
-      const key = isoDate(scheduleDay(entry.t, schedule));
-      let agg = this.days.get(key);
-      if (!agg) {
-        agg = new PeriodAgg();
-        agg.date = fromIso(key);
-        this.days.set(key, agg);
-      }
-      agg.care.push(entry);
-    }
-    this.firstDay = samples.length ? scheduleDay(samples[0].t, schedule) : null;
-    this.lastDay = samples.length ? scheduleDay(samples[samples.length - 1].t, schedule) : null;
-  }
-
-  day(date) { return this.days.get(isoDate(date)) || null; }
-
-  /** Summary of the days in [from, to). */
-  range(from, to) {
-    const agg = new PeriodAgg();
-    for (let d = from; d < to; d = addDays(d, 1)) {
-      const day = this.days.get(isoDate(d));
-      if (day) agg.merge(day);
-    }
-    return agg;
-  }
-
-  daySamples(date) {
-    const day = this.day(date);
-    return day && day.first !== undefined ? this.samples.slice(day.first, day.last + 1) : [];
-  }
-}
-
 // ─── Coach summary ──────────────────────────────────────────────────────────
-function careCounts(entries) {
+export function careCounts(entries) {
   const c = { shown: entries.length, done: 0, improved: 0, prevented: 0, keptGood: 0, byAction: new Map() };
   for (const e of entries) {
     const done = e.answer === 'done';
@@ -485,616 +390,9 @@ function careCounts(entries) {
   return c;
 }
 
-const OUTCOME_TEXT = {
+export const OUTCOME_TEXT = {
   improved: [t('Air improved'), 'success'], prevented: [t('Bad air prevented'), 'success'], kept_good: [t('Kept good'), 'success'],
   no_change: [t('No change'), 'muted'], not_measured: [t('Not measurable'), 'muted'], pending: [t('Checking…'), 'muted'],
 };
-const ANSWER_TEXT = { done: t('Done'), later: t('Later'), none: t('No answer'), pending: t('Open') };
+export const ANSWER_TEXT = { done: t('Done'), later: t('Later'), none: t('No answer'), pending: t('Open') };
 
-// ─── Chart.js plugin: schedule phases, level limits, coach markers ──────────
-const backgroundPlugin = {
-  id: 'odakBackground',
-  beforeDatasetsDraw(chart, args, opts) {
-    const { ctx, chartArea: area, scales } = chart;
-    if (!area) return;
-    ctx.save();
-    for (const band of opts.phaseBands || []) {
-      const x1 = Math.max(area.left, scales.x.getPixelForValue(band.from));
-      const x2 = Math.min(area.right, scales.x.getPixelForValue(band.to));
-      if (x2 <= x1) continue;
-      ctx.fillStyle = `${PHASES[band.phase].color}1f`;
-      ctx.fillRect(x1, area.top, x2 - x1, area.bottom - area.top);
-      ctx.fillStyle = PHASES[band.phase].color;
-      ctx.font = '600 11px Inter, sans-serif';
-      if (x2 - x1 > 40) ctx.fillText(PHASES[band.phase].name, x1 + 4, area.top + 12);
-    }
-    for (const [value, level] of opts.limits || []) {
-      const y = scales.y.getPixelForValue(value);
-      if (y < area.top || y > area.bottom) continue;
-      ctx.strokeStyle = LEVELS[level].color;
-      ctx.setLineDash([5, 4]);
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(area.left, y);
-      ctx.lineTo(area.right, y);
-      ctx.stroke();
-    }
-    ctx.restore();
-  },
-  afterDatasetsDraw(chart, args, opts) {
-    const { ctx, chartArea: area, scales } = chart;
-    if (!area || !opts.markers) return;
-    ctx.save();
-    for (const m of opts.markers) {
-      const x = scales.x.getPixelForValue(m.t);
-      if (x < area.left || x > area.right) continue;
-      const helped = m.outcome === 'improved' || m.outcome === 'prevented';
-      ctx.fillStyle = helped ? '#2fb380' : m.answer === 'done' ? '#0057ff' : '#adb5bd';
-      ctx.beginPath();
-      ctx.arc(x, area.bottom - 7, 4, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.restore();
-  },
-};
-
-// ─── View ───────────────────────────────────────────────────────────────────
-export class InsightsView {
-  /**
-   * @param {object} el            DOM elements (see index.html "Insights" tab)
-   * @param {function} getSchedule  { weekday: [4 minutes], weekend: [...] } or null
-   * @param {function} getPriorities  chosen priority indices (0-3), [] when none
-   */
-  constructor(el, getSchedule, getPriorities) {
-    this.el = el;
-    this.getSchedule = getSchedule;
-    this.getPriorities = getPriorities;
-    this.samples = [];
-    this.care = [];
-    this.index = null;
-    this.indexSchedule = null;
-    this.view = 'day';
-    this.date = startOfDay(new Date());
-    this.metric = 'co2';
-    this.chart = null;
-    this.coachOpen = false;
-
-    el.viewButtons.forEach(btn => btn.addEventListener('click', () => this.setView(btn.dataset.view)));
-    el.prev.addEventListener('click', () => this.step(-1));
-    el.next.addEventListener('click', () => this.step(1));
-    el.today.addEventListener('click', () => { this.date = startOfDay(new Date()); this.render(); });
-    el.dateBtn.addEventListener('click', () => el.date.showPicker());
-    el.date.addEventListener('change', () => {
-      if (!el.date.value) return;
-      this.date = fromIso(el.date.value);
-      this.render();
-    });
-    el.metric.addEventListener('change', () => { this.metric = el.metric.value; this.render(); });
-    // The view is rebuilt often: keep the Air Coach details open once opened
-    el.coach.addEventListener('toggle', (event) => {
-      if (event.target.classList.contains('coach-section')) this.coachOpen = event.target.open;
-    }, true);
-    // Clicking a day opens it; clicking a week opens that week
-    el.content.addEventListener('click', (event) => {
-      const cell = event.target.closest('[data-date], [data-week]');
-      if (!cell) return;
-      if (cell.dataset.week) {
-        this.date = fromIso(cell.dataset.week);
-        this.setView('week');
-      } else {
-        this.date = fromIso(cell.dataset.date);
-        this.setView('day');
-      }
-    });
-  }
-
-  setData(samples, care) {
-    this.samples = samples;
-    this.care = care || [];
-    this.index = null;
-    // Start on the newest day with data if the selected one has none
-    const idx = this.getIndex();
-    if (idx.lastDay && !idx.day(this.date)) this.date = idx.lastDay;
-    this.render();
-  }
-
-  /** The day index, rebuilt when the data or the schedule changes. */
-  getIndex() {
-    const schedule = this.getSchedule();
-    const key = JSON.stringify(schedule);
-    if (!this.index || this.indexSchedule !== key) {
-      this.index = new HistoryIndex(this.samples, this.care, schedule);
-      this.indexSchedule = key;
-    }
-    return this.index;
-  }
-
-  setView(view) {
-    this.view = view;
-    this.el.viewButtons.forEach(btn => btn.classList.toggle('active', btn.dataset.view === view));
-    this.render();
-  }
-
-  step(direction) {
-    if (this.view === 'day') this.date = addDays(this.date, direction);
-    else if (this.view === 'week') this.date = addDays(this.date, 7 * direction);
-    else this.date = addMonths(this.date, direction);
-    this.render();
-  }
-
-  render() {
-    this.el.date.value = isoDate(this.date);
-    if (this.chart) { this.chart.destroy(); this.chart = null; }
-    this.el.chartWrap.classList.add('d-none');
-    this.el.note.textContent = '';
-    if (this.samples.length === 0) {
-      this.el.title.textContent = t('No history yet');
-      this.el.summary.innerHTML = '';
-      this.el.coach.innerHTML = '';
-      this.el.content.innerHTML = `
-        <div class="insights-empty">
-          <i class="bi bi-graph-up"></i>
-          <div>${t('Connect your Odak and click <b>Sync from device</b>, or drop an exported file here.')}</div>
-        </div>`;
-      return;
-    }
-    const index = this.getIndex();
-    if (this.view === 'day') this.renderDay(index);
-    else if (this.view === 'week') this.renderWeek(index);
-    else if (this.view === 'month') this.renderMonth(index);
-    else this.renderSixMonths(index);
-  }
-
-  // ── The answer first: how the air was, and a few numbers ──
-  renderSummary(agg, tip = '') {
-    const m = METRICS[this.metric];
-    const st = agg.metrics.get(this.metric);
-    const all = agg.stats;
-    if (all.empty) {
-      this.el.summary.innerHTML = '';
-      return;
-    }
-    const stats = [[t('Good air'), percent(Math.round((all.good / all.n) * 100))]];
-    if (st) {
-      stats.push([t('Average {metric}', { metric: m.label }), formatMetric(st.avg, this.metric)]);
-      stats.push([t('Lowest – highest'), `${formatMetric(st.min, this.metric, false)} – ${formatMetric(st.max, this.metric)}`]);
-    }
-    const level = LEVELS[all.level()];
-    this.el.summary.innerHTML = `
-      <div class="ins-hero" style="--level:${level.color}">
-        <div class="ins-hero-verdict">
-          <div class="ins-hero-label">${t('Air quality')}</div>
-          <div class="ins-hero-level">${level.name}</div>
-          ${tip ? `<div class="ins-hero-tip">${tip}</div>` : ''}
-        </div>
-        <div class="ins-hero-stats">
-          ${stats.map(([label, value]) => `<div><div class="ins-hero-label">${label}</div><div class="ins-hero-value">${escapeHtml(value)}</div></div>`).join('')}
-        </div>
-      </div>`;
-  }
-
-  // ── Air Coach: suggestions, results and the user's priorities for a period ──
-  /**
-   * What to compare a period with: the previous period when it has enough data,
-   * otherwise (long periods) the first month with data against the latest one.
-   */
-  comparison(index, agg, previous, periodName, from, to) {
-    if (previous && previous.stats.n >= agg.stats.n * 0.5) {
-      return { before: previous, after: agg, text: (d) => t(`{points} pts vs previous ${periodName}`, { points: d }) };
-    }
-    if (to - from < 40 * 86400000) return null;
-    const months = [];
-    for (let m = startOfMonth(from); m < to; m = addMonths(m, 1)) {
-      const a = index.range(m, addMonths(m, 1));
-      if (a.stats.n > 0) months.push({ m, a });
-    }
-    if (months.length < 2) return null;
-    const first = months[0]; const last = months[months.length - 1];
-    const name = (x) => fmt(x.m, { month: 'short' });
-    return { before: first.a, after: last.a, firstName: name(first), lastName: name(last) };
-  }
-
-  renderCoach(agg, previous, periodName, { list = false, compare = null } = {}) {
-    const c = careCounts(agg.care);
-    const chosen = this.getPriorities();
-    const shownPriorities = chosen.length ? chosen : [0, 1, 2, 3];
-
-    const helped = c.improved + c.prevented;
-
-    // Per priority: time at high risk now vs the previous period, and the actions that served it
-    const pct = (a, p) => (a && a.riskN[p] ? (a.riskHigh[p] / a.riskN[p]) * 100 : null);
-    const cards = shownPriorities.map((p) => {
-      const pr = PRIORITIES[p];
-      const share = pct(agg, p);
-      let trend = '';
-      const was = compare ? pct(compare.before, p) : null;
-      const now = compare ? pct(compare.after, p) : null;
-      if (was !== null && now !== null) {
-        const diff = Math.round(now - was);
-        const cls = diff < 0 ? 'better' : diff > 0 ? 'worse' : '';
-        const icon = diff < 0 ? 'bi-arrow-down' : diff > 0 ? 'bi-arrow-up' : 'bi-dash';
-        const text = compare.text
-          ? (diff === 0 ? t(`same as previous ${periodName}`) : compare.text(Math.abs(diff)))
-          : t('was {before}% in {first}, {after}% in {last}', { before: Math.round(was), first: compare.firstName, after: Math.round(now), last: compare.lastName });
-        trend = `<span class="trend ${cls}"><i class="bi ${icon}"></i> ${text}</span>`;
-      }
-      return `
-        <div class="priority-card" style="--accent:${pr.color}">
-          <div class="priority-head"><i class="bi ${pr.icon}"></i> ${pr.name}</div>
-          <div class="priority-value">${share === null ? '—' : percent(Math.round(share))}</div>
-          <div class="priority-note">${t(p === 3 ? 'of focus time with raised exposure to {exposure}' : 'of the time with raised exposure to {exposure}', { exposure: pr.exposure })}</div>
-          ${trend}
-        </div>`;
-    }).join('');
-
-    const top = [...c.byAction.entries()].sort((a, b) => b[1].shown - a[1].shown).slice(0, 6).map(([code, a]) => `
-      <tr><td>${escapeHtml(actionInfo(code).text)}</td>
-        <td class="text-end">${a.shown}</td><td class="text-end">${a.done}</td><td class="text-end">${a.helped}</td></tr>`).join('');
-
-    const entries = list ? agg.care.slice().sort((a, b) => a.t - b.t).map((e) => {
-      const [outText, outKind] = OUTCOME_TEXT[e.outcome] || [e.outcome, 'muted'];
-      const time = new Date(e.t).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' });
-      return `<li><span class="coach-time">${time}</span>
-        <span class="flex-grow-1">${escapeHtml(actionInfo(e.action).text)}</span>
-        <span class="badge text-bg-light">${ANSWER_TEXT[e.answer] || escapeHtml(e.answer)}</span>
-        <span class="small text-${outKind}">${outText}</span></li>`;
-    }).join('') : '';
-
-    const summary = c.shown === 0
-      ? `${t(`No suggestions in this ${periodName}`)}${this.care.length === 0 ? t(' — sync with a device running the Air Coach firmware to see them') : ''}.`
-      : t('{shown} suggestions · {done} done · {helped} helped', { shown: c.shown, done: c.done, helped });
-
-    this.el.coach.innerHTML = `
-      <details class="coach-section"${this.coachOpen ? ' open' : ''}>
-        <summary>
-          <span class="coach-title"><i class="bi bi-stars me-1"></i>${t('Air Coach')}</span>
-          <span class="coach-summary">${summary}</span>
-        </summary>
-        <div class="coach-body">
-          <div class="small text-muted mb-3">${t('Suggestions Odak made on its screen and what happened next')}</div>
-          <h6 class="fw-semibold mb-2">${chosen.length ? t('Your priorities') : t('By priority')}
-            ${chosen.length ? '' : `<span class="small text-muted fw-normal">${t('— choose up to two in My Plan to focus on them')}</span>`}</h6>
-          <div class="priority-cards">${cards}</div>
-          ${entries ? `<ul class="coach-list mt-3">${entries}</ul>` : ''}
-          ${!list && top ? `
-            <table class="table table-sm small coach-table mt-3 mb-0">
-              <thead><tr><th>${t('Most suggested')}</th><th class="text-end">${t('Shown')}</th><th class="text-end">${t('Done')}</th><th class="text-end">${t('Helped')}</th></tr></thead>
-              <tbody>${top}</tbody>
-            </table>` : ''}
-        </div>
-      </details>
-      <div class="ins-note mt-2">${t('Odak coaches you to lower your exposure to known triggers. It does not diagnose or treat any condition.')}</div>`;
-  }
-
-  // ── Day: the schedule day (last night's sleep, then wake, focus, rest) ──
-  renderDay(index) {
-    const schedule = index.schedule;
-    const day = index.day(this.date);
-    const samples = index.daySamples(this.date);
-    const profile = profileFor(this.date);
-    const [from, to] = dayWindow(this.date, schedule);
-    this.el.title.textContent = fmt(this.date, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
-    const agg = day || new PeriodAgg();
-
-    let worst = -1; let worstLevel = 0; let worstDriver = 0;
-    const tiles = DAY_ORDER.map((p) => {
-      const phase = PHASES[p];
-      const st = agg.phases[p];
-      if (st.empty) {
-        return `
-          <div class="phase-tile empty">
-            <div class="phase-tile-head"><i class="bi ${phase.icon}" style="color:${phase.color}"></i> ${phase.name}</div>
-            <div class="phase-tile-level">—</div>
-            <div class="phase-tile-note">${t('no data')}</div>
-          </div>`;
-      }
-      const { level, driver } = st.rating();
-      if (level > worstLevel) { worstLevel = level; worst = p; worstDriver = driver; }
-      const note = level > 0 ? `${DRIVER_NAMES[driver]} ${st.driverValue(driver)}` : `CO₂ ${st.avgCo2.toFixed(0)} ppm`;
-      return `
-        <div class="phase-tile" style="--level:${LEVELS[level].color}">
-          <div class="phase-tile-head"><i class="bi ${phase.icon}" style="color:${phase.color}"></i> ${phase.name}</div>
-          <div class="phase-tile-level">${LEVELS[level].name}</div>
-          <div class="phase-tile-note">${note}</div>
-        </div>`;
-    });
-
-    // One tip for the worst part of the day, as on the device
-    let tip = t('Great air today — keep it up');
-    if (worst >= 0) {
-      if (worstDriver === 1) tip = t('Dust and vacuum; check outdoor air');
-      else if (worstDriver === 2) tip = t('Ventilate; avoid sprays and scents');
-      else tip = CO2_TIPS[worst];
-    }
-
-    const windowText = schedule
-      ? `${new Date(from).toLocaleString(locale, { weekday: 'short', hour: '2-digit', minute: '2-digit' })} – ${new Date(to).toLocaleString(locale, { weekday: 'short', hour: '2-digit', minute: '2-digit' })} · ${t(profile === 'weekend' ? 'weekend plan' : 'weekday plan')} · ${t("last night's sleep counts for this day")}`
-      : t('Calendar day — set a plan in My Plan to rate each part of the day');
-    this.renderSummary(agg, schedule && samples.length ? tip : '');
-    this.el.note.textContent = samples.length ? windowText : '';
-    this.el.content.innerHTML = samples.length === 0
-      ? `<div class="insights-empty small"><i class="bi bi-calendar-x"></i><div>${t('No measurements on this day.')}</div></div>`
-      : schedule ? `<div class="phase-tiles">${tiles.join('')}</div>` : '';
-
-    // Phase bands across the day
-    const bands = [];
-    if (schedule) {
-      let bandStart = from;
-      let current = phaseAt(new Date(from), schedule);
-      for (let t = from + 60000; t <= to; t += 60000) {
-        const p = t >= to ? -2 : phaseAt(new Date(t), schedule);
-        if (p !== current) {
-          bands.push({ from: bandStart, to: t, phase: current });
-          bandStart = t;
-          current = p;
-        }
-      }
-    }
-
-    if (samples.length) this.el.chartWrap.classList.remove('d-none');
-    const m = METRICS[this.metric];
-    const points = samples.map(s => ({ x: s.t, y: metricValue(s, this.metric) })).filter(p => p.y !== null);
-    this.chart = new Chart(this.el.chart, {
-      type: 'line',
-      data: {
-        datasets: [{
-          label: `${m.label}${m.unit ? ` (${m.unit})` : ''}`,
-          data: points,
-          borderColor: '#0057ff',
-          backgroundColor: 'rgba(0, 87, 255, 0.08)',
-          borderWidth: 2,
-          pointRadius: points.length > 200 ? 0 : 2,
-          tension: 0.25,
-          fill: true,
-        }],
-      },
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        animation: false,
-        interaction: { mode: 'index', intersect: false },
-        plugins: {
-          title: { display: false },
-          legend: { display: false },
-          odakBackground: {
-            phaseBands: bands,
-            limits: m.limits || [],
-            markers: agg.care.map(e => ({ t: e.t, code: e.action, answer: e.answer, outcome: e.outcome })),
-          },
-        },
-        scales: {
-          x: {
-            type: 'time',
-            min: from,
-            max: to,
-            time: { unit: 'hour', stepSize: 3, tooltipFormat: lang === 'tr' ? 'dd.MM HH:mm' : 'EEE HH:mm', displayFormats: { hour: 'HH:mm' } },
-          },
-          y: { title: { display: true, text: `${m.label}${m.unit ? ` (${m.unit})` : ''}` } },
-        },
-      },
-      plugins: [backgroundPlugin],
-    });
-
-    this.renderCoach(agg, null, 'day', { list: true, compare: this.comparison(index, agg, index.day(addDays(this.date, -1)), 'day', this.date, addDays(this.date, 1)) });
-  }
-
-  // Per-period low / average / high chart, with coach actions done as bars
-  renderPeriodChart(periods) {
-    const m = METRICS[this.metric];
-    const stats = periods.map(p => p.agg.metrics.get(this.metric));
-    this.el.chartWrap.classList.remove('d-none');
-    this.chart = new Chart(this.el.chart, {
-      type: 'bar',
-      data: {
-        labels: periods.map(p => p.label),
-        datasets: [
-          {
-            type: 'line',
-            label: t('Average'),
-            data: stats.map(s => (s ? Number(s.avg.toFixed(m.digits)) : null)),
-            borderColor: '#0057ff',
-            backgroundColor: '#0057ff',
-            borderWidth: 2,
-            pointRadius: periods.length > 40 ? 0 : 3,
-            tension: 0.25,
-            spanGaps: true,
-            yAxisID: 'y',
-          },
-          {
-            label: t('Lowest – highest'),
-            data: stats.map(s => (s ? [s.min, s.max] : null)),
-            backgroundColor: stats.map(s => (s ? `${metricColor(this.metric, s.avg)}66` : 'rgba(108,117,125,0.25)')),
-            borderRadius: 4,
-            barPercentage: 0.6,
-            yAxisID: 'y',
-          },
-        ],
-      },
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        animation: false,
-        interaction: { mode: 'index', intersect: false },
-        plugins: {
-          title: { display: false },
-          legend: { position: 'bottom' },
-          tooltip: {
-            callbacks: {
-              label: (item) => (Array.isArray(item.raw)
-                ? `${t('Lowest – highest')}: ${formatMetric(item.raw[0], this.metric, false)} – ${formatMetric(item.raw[1], this.metric)}`
-                : `${t('Average')}: ${formatMetric(item.raw, this.metric)}`),
-            },
-          },
-          odakBackground: { limits: m.limits || [] },
-        },
-        scales: {
-          y: { title: { display: true, text: `${m.label}${m.unit ? ` (${m.unit})` : ''}` } },
-        },
-      },
-      plugins: [backgroundPlugin],
-    });
-  }
-
-  /** A cell shows one metric's average, in that metric's colour. */
-  gridCell(acc, attr) {
-    const stat = acc.get(this.metric);
-    if (!stat) return `<td class="grid-cell empty" ${attr}>—</td>`;
-    return `<td class="grid-cell" ${attr} style="--level:${metricColor(this.metric, stat.avg)}">${formatMetric(stat.avg, this.metric)}</td>`;
-  }
-
-  /** The legend applies only to metrics with levels; explain the colours under the view. */
-  metricNote(text) {
-    const metric = METRICS[this.metric].label;
-    const colours = METRIC_LEVEL[this.metric]
-      ? t('Colours show {metric} only; the card above rates the air as a whole.', { metric })
-      : t('{metric} has no air rating, so these cells are not coloured by level.', { metric });
-    return `${text} ${colours}`.trim();
-  }
-
-  // ── Week: parts of the day × days, like the device's "This week" screen ──
-  renderWeek(index) {
-    const first = startOfWeek(this.date);
-    const next = addDays(first, 7);
-    const schedule = index.schedule;
-    this.el.title.textContent = `${fmt(first, { day: 'numeric', month: 'short' })} – ${fmt(addDays(first, 6), { day: 'numeric', month: 'short', year: 'numeric' })}`;
-    const agg = index.range(first, next);
-    this.renderSummary(agg);
-
-    const days = [];
-    for (let i = 0; i < 7; i++) {
-      const date = addDays(first, i);
-      days.push({ date, agg: index.day(date) || new PeriodAgg(), label: fmt(date, { weekday: 'short', day: 'numeric' }) });
-    }
-    const header = days.map(d => `<th class="${profileFor(d.date) === 'weekend' ? 'weekend' : ''}">${fmt(d.date, { weekday: 'short' })}<br><span>${fmt(d.date, { day: 'numeric', month: 'short' })}</span></th>`).join('');
-    const phaseRows = schedule ? DAY_ORDER.map(p => `
-      <tr>
-        <th class="row-head"><i class="bi ${PHASES[p].icon}" style="color:${PHASES[p].color}"></i> ${PHASES[p].name}</th>
-        ${days.map(d => this.gridCell(d.agg.phaseMetrics[p], `data-date="${isoDate(d.date)}"`)).join('')}
-      </tr>`).join('') : '';
-    const dayRow = `
-      <tr class="day-row">
-        <th class="row-head"><i class="bi bi-sun me-1"></i>${t('Whole day')}</th>
-        ${days.map(d => this.gridCell(d.agg.metrics, `data-date="${isoDate(d.date)}"`)).join('')}
-      </tr>`;
-    this.el.content.innerHTML = `
-      ${schedule ? '' : `<div class="small text-muted mb-2">${t('Set a plan in My Plan to see each part of the day.')}</div>`}
-      <div class="table-responsive">
-        <table class="insights-grid">
-          <thead><tr><th></th>${header}</tr></thead>
-          <tbody>${phaseRows}${dayRow}</tbody>
-        </table>
-      </div>
-      ${METRIC_LEVEL[this.metric] ? this.legend() : ''}`;
-    this.el.note.textContent = this.metricNote(t('Values are the average {metric}. Each night is in the column of the morning it ends. Click a day to open it.', { metric: METRICS[this.metric].label }));
-    this.renderCoach(agg, null, 'week', { compare: this.comparison(index, agg, index.range(addDays(first, -7), first), 'week', first, next) });
-  }
-
-  monthCalendar(index, month, { mini = false } = {}) {
-    const next = addMonths(month, 1);
-    const lead = (month.getDay() + 6) % 7;  // Monday first
-    const today = isoDate(new Date());
-    const cells = [];
-    for (let i = 0; i < lead; i++) cells.push('<div class="cal-cell outside"></div>');
-    for (let date = month; date < next; date = addDays(date, 1)) {
-      const day = index.day(date);
-      const level = day ? day.stats.level() : null;
-      const stat = day ? day.metrics.get(this.metric) : null;
-      const color = mini ? (level === null ? null : LEVELS[level].color) : (stat ? metricColor(this.metric, stat.avg) : null);
-      const style = color ? ` style="--level:${color}"` : '';
-      const done = day ? day.care.filter(e => e.answer === 'done').length : 0;
-      const cls = `cal-cell ${color ? 'has-data' : 'empty'} ${isoDate(date) === today ? 'today' : ''}`;
-      if (mini) {
-        cells.push(`<div class="${cls}" data-date="${isoDate(date)}"${style} title="${fmt(date, { weekday: 'short', day: 'numeric', month: 'short' })}${level === null ? '' : ` · ${LEVELS[level].name}`}${done ? ` · ${t('{count} done', { count: done })}` : ''}">${date.getDate()}</div>`);
-      } else {
-        cells.push(`
-          <div class="${cls}" data-date="${isoDate(date)}"${style}>
-            <div class="cal-day">${date.getDate()}</div>
-            ${stat ? `<div class="cal-value">${formatMetric(stat.avg, this.metric)}</div>` : ''}
-          </div>`);
-      }
-    }
-    const miniHeads = lang === 'tr' ? ['P', 'S', 'Ç', 'P', 'C', 'C', 'P'] : ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
-    const heads = (mini ? miniHeads : ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((d) => t(d))).map(n => `<div class="cal-head">${n}</div>`).join('');
-    return `<div class="calendar ${mini ? 'mini' : ''}">${heads}${cells.join('')}</div>`;
-  }
-
-  legend(extra = '') {
-    return `<div class="d-flex flex-wrap gap-3 align-items-center small text-muted mt-2">
-      ${LEVELS.map(l => `<span><span class="legend-dot" style="background:${l.color}"></span>${l.name}</span>`).join('')}
-      <span class="ms-auto">${extra}</span></div>`;
-  }
-
-  // ── Month: calendar coloured by each day's air quality ──
-  renderMonth(index) {
-    const first = startOfMonth(this.date);
-    const next = addMonths(first, 1);
-    this.el.title.textContent = fmt(first, { month: 'long', year: 'numeric' });
-    const agg = index.range(first, next);
-    this.renderSummary(agg);
-    const dataDays = [];
-    for (let date = first; date < next; date = addDays(date, 1)) {
-      const day = index.day(date);
-      if (day && !day.stats.empty) dataDays.push(day);
-    }
-    this.el.content.innerHTML = `
-      ${this.monthCalendar(index, first)}
-      ${dataDays.length ? (METRIC_LEVEL[this.metric] ? this.legend() : '') : this.legend(t('No measurements this month'))}`;
-    this.el.note.textContent = dataDays.length ? this.metricNote('') : '';
-    this.renderCoach(agg, null, 'month', { compare: this.comparison(index, agg, index.range(addMonths(first, -1), first), 'month', first, next) });
-  }
-
-  // ── 6 months: the device's "by week" grid, six calendars and the weekly trend ──
-  renderSixMonths(index) {
-    const lastMonth = startOfMonth(this.date);
-    const first = addMonths(lastMonth, -5);
-    const next = addMonths(lastMonth, 1);
-    this.el.title.textContent = `${fmt(first, { month: 'short', year: 'numeric' })} – ${fmt(lastMonth, { month: 'short', year: 'numeric' })}`;
-    const agg = index.range(first, next);
-    this.renderSummary(agg);
-    const schedule = index.schedule;
-
-    // Weeks (Monday to Sunday) that touch the six months
-    const weeks = [];
-    for (let w = startOfWeek(first); w < next; w = addDays(w, 7)) {
-      weeks.push({ date: w, agg: index.range(w, addDays(w, 7)), label: fmt(w, { day: 'numeric', month: 'short' }) });
-    }
-    const monthHeads = [];
-    weeks.forEach((w, i) => {
-      const thursday = addDays(w.date, 3);  // a week belongs to the month of its Thursday
-      const name = fmt(thursday, { month: 'short' });
-      if (i === 0 || name !== monthHeads[monthHeads.length - 1].name) monthHeads.push({ name, span: 1, start: i });
-      else monthHeads[monthHeads.length - 1].span++;
-    });
-    const monthStarts = new Set(monthHeads.map(m => m.start).filter(i => i > 0));
-    const sep = (i) => (monthStarts.has(i) ? ' month-start' : '');
-    const rows = (schedule ? DAY_ORDER : []).map(p => `
-      <tr><th class="row-head"><i class="bi ${PHASES[p].icon}" style="color:${PHASES[p].color}"></i> ${PHASES[p].name}</th>
-        ${weeks.map((w, i) => { const l = w.agg.phases[p].level(); return `<td class="week-cell${sep(i)} ${l === null ? 'empty' : ''}" data-week="${isoDate(w.date)}" ${l === null ? '' : `style="--level:${LEVELS[l].color}"`} title="${t('Week of {date}', { date: w.label })}${l === null ? '' : ` · ${PHASES[p].name}: ${LEVELS[l].name}`}"></td>`; }).join('')}
-      </tr>`).join('');
-    const dayRow = `
-      <tr class="day-row"><th class="row-head"><i class="bi bi-sun me-1"></i>${t('Whole day')}</th>
-        ${weeks.map((w, i) => { const l = w.agg.stats.level(); return `<td class="week-cell${sep(i)} ${l === null ? 'empty' : ''}" data-week="${isoDate(w.date)}" ${l === null ? '' : `style="--level:${LEVELS[l].color}"`} title="${t('Week of {date}', { date: w.label })}${l === null ? '' : ` · ${LEVELS[l].name}`}"></td>`; }).join('')}
-      </tr>`;
-    const months = [];
-    for (let i = 0; i < 6; i++) {
-      const month = addMonths(first, i);
-      months.push(`<div class="mini-month"><div class="mini-month-name">${fmt(month, { month: 'long', year: 'numeric' })}</div>${this.monthCalendar(index, month, { mini: true })}</div>`);
-    }
-    const dataDays = [...index.days.values()].filter(d => d.date >= first && d.date < next && !d.stats.empty);
-    const goodDays = dataDays.filter(d => d.stats.level() === 0).length;
-    this.el.content.innerHTML = `
-      <div class="table-responsive">
-        <table class="weeks-grid">
-          <thead><tr><th></th>${monthHeads.map((m, i) => `<th colspan="${m.span}" class="${i > 0 ? 'month-start' : ''}">${m.name}</th>`).join('')}</tr></thead>
-          <tbody>${rows}${dayRow}</tbody>
-        </table>
-      </div>
-      <details class="ins-more">
-        <summary>${t('By day')}</summary>
-        <div class="mini-months">${months.join('')}</div>
-      </details>
-      ${this.legend(dataDays.length ? t('{good} of {total} days with good air · click a week or day to open it', { good: goodDays, total: dataDays.length }) : t('No measurements in these months'))}`;
-    this.renderPeriodChart(weeks);
-    this.renderCoach(agg, null, '6 months', { compare: this.comparison(index, agg, index.range(addMonths(first, -6), first), '6 months', first, next) });
-  }
-}

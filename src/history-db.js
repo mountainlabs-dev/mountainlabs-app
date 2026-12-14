@@ -18,8 +18,10 @@
 
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 
 const DB_FILE = 'odak-history.db';
+const DEVICES_FILE = 'devices.json';           // device names, readable without the app
 const OLD_CACHE_FILE = 'history-cache.json';   // what versions before 0.8 kept
 const UNASSIGNED = '';
 const COLUMN_NAME = /^[a-z][a-z0-9_]*$/;
@@ -36,6 +38,7 @@ const FUTURE_MARGIN_S = 86400;
 const latestShownTime = () => Math.floor(Date.now() / 1000) + FUTURE_MARGIN_S;
 
 let db = null;
+let dbDir = null;
 
 const tableColumns = () => db.prepare('PRAGMA table_info(measurements)').all().map((c) => c.name);
 const recordColumns = () => tableColumns().filter((c) => c !== 'device');
@@ -140,6 +143,12 @@ function open(dir) {
       time_utc INTEGER NOT NULL,
       PRIMARY KEY (device, time_utc, seq)
     ) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS integrity (
+      device TEXT PRIMARY KEY,
+      rows INTEGER NOT NULL,
+      digest TEXT NOT NULL,
+      updated_at INTEGER NOT NULL
+    ) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS care (
       device TEXT NOT NULL,
       t INTEGER NOT NULL,
@@ -151,32 +160,97 @@ function open(dir) {
       PRIMARY KEY (device, t, action)
     ) WITHOUT ROWID;
   `);
+  dbDir = dir;
   importOldCache(dir);
+  importDeviceNames();
 }
 
 function close() {
   if (db) db.close();
   db = null;
+  dbDir = null;
 }
+
+const isOpen = () => db !== null;
+const directory = () => dbDir;
+
+// ─── devices.json: the names, next to the database, so they move with the archive ───
+function writeDeviceNames() {
+  if (!dbDir) return;
+  const devices = db.prepare("SELECT id, name, first_seen, last_seen FROM devices WHERE id <> '' ORDER BY first_seen").all()
+    .map((d) => ({ id: d.id, name: d.name || null, first_seen: d.first_seen ? new Date(d.first_seen).toISOString() : null, last_seen: d.last_seen ? new Date(d.last_seen).toISOString() : null }));
+  const file = path.join(dbDir, DEVICES_FILE);
+  fs.writeFileSync(`${file}.tmp`, `${JSON.stringify({ schema: 'odak.devices/1', devices }, null, 2)}\n`);
+  fs.renameSync(`${file}.tmp`, file);
+}
+
+/** Names someone set in devices.json (by hand, or in an archive copied from elsewhere) win. */
+function importDeviceNames() {
+  const file = path.join(dbDir, DEVICES_FILE);
+  try {
+    if (fs.existsSync(file)) {
+      const data = JSON.parse(fs.readFileSync(file, 'utf8'));
+      for (const d of Array.isArray(data.devices) ? data.devices : []) {
+        if (typeof d.id !== 'string' || !d.id) continue;
+        ensureDevice(d.id);
+        if (typeof d.name === 'string' && d.name.trim()) db.prepare('UPDATE devices SET name = ? WHERE id = ?').run(d.name.trim().slice(0, 40), d.id);
+      }
+    }
+    writeDeviceNames();
+  } catch (err) {
+    console.error('devices.json:', err.message);
+  }
+}
+
+const CLOCK_SET_AFTER = 1577836800;   // 1 Jan 2020 (s): earlier times are an unset clock
 
 /** Every device with a name or data, most recently seen first: [{ id, name, count }]. */
 function listDevices() {
-  const counts = new Map(db.prepare('SELECT device, COUNT(*) AS n FROM measurements GROUP BY device').all().map((r) => [r.device, r.n]));
-  return db.prepare('SELECT id, name FROM devices ORDER BY last_seen DESC').all()
-    .map((d) => ({ id: d.id, name: d.name, count: counts.get(d.id) || 0 }))
-    .filter((d) => d.name || d.count);
+  const latest = latestShownTime();
+  // First/last only from records with a set clock: until Odak knows the time it counts from 1 Jan 2000
+  const valid = tableColumns().includes('time_valid') ? 'AND (time_valid = 1 OR time_valid IS NULL)' : '';
+  const ok = `time_utc >= ${CLOCK_SET_AFTER} ${valid}`;
+  const stats = new Map(db.prepare(`SELECT device, COUNT(*) AS n, MIN(CASE WHEN ${ok} THEN time_utc END) AS first, MAX(CASE WHEN time_utc <= ? AND ${ok} THEN time_utc END) AS last FROM measurements GROUP BY device`).all(latest)
+    .map((r) => [r.device, r]));
+  return db.prepare('SELECT id, name, last_seen, synced_at FROM devices ORDER BY last_seen DESC').all()
+    .map((d) => {
+      const s = stats.get(d.id);
+      return { id: d.id, name: d.name, count: s?.n || 0, first: s?.first ?? null, last: s?.last ?? null, lastSeen: d.last_seen || 0, syncedAt: d.synced_at || 0 };
+    })
+    .filter((d) => d.id !== '' || d.count);
 }
 
 /** A device was connected. Returns { id, name }; name is null until the user has given it one. */
 function deviceSeen(id) {
+  const isNew = !deviceRow(id);
   ensureDevice(id);
   db.prepare('UPDATE devices SET last_seen = ? WHERE id = ?').run(Date.now(), id);
-  return { id, name: deviceRow(id).name };
+  writeDeviceNames();
+  return { id, name: deviceRow(id).name, isNew };
 }
 
+/** An empty name clears it; the app then shows "Odak" and the end of the serial number. */
 function renameDevice(id, name) {
   ensureDevice(id);
-  db.prepare('UPDATE devices SET name = ? WHERE id = ?').run(name, id);
+  const clean = typeof name === 'string' && name.trim() ? name.trim().slice(0, 40) : null;
+  db.prepare('UPDATE devices SET name = ? WHERE id = ?').run(clean, id);
+  writeDeviceNames();
+}
+
+/** Forget a device: its measurements, Air Coach log, fingerprint and name. Returns the records removed. */
+function removeDevice(id) {
+  if (typeof id !== 'string') throw new Error('No device');
+  const { n } = db.prepare('SELECT COUNT(*) AS n FROM measurements WHERE device = ?').get(id);
+  db.exec('BEGIN');
+  try {
+    for (const sql of ['DELETE FROM measurements WHERE device = ?', 'DELETE FROM care WHERE device = ?', 'DELETE FROM integrity WHERE device = ?', 'DELETE FROM devices WHERE id = ?']) db.prepare(sql).run(id);
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+  writeDeviceNames();
+  return n;
 }
 
 /** { count, lastSeq, syncedAt } of a device, or null while it has nothing stored. */
@@ -276,8 +350,63 @@ function addSync({ device, columns, rows, care, lastSeq, syncedAt }) {
     if (care && care.length) insertCare(device, care);
     if (lastSeq !== undefined) db.prepare('UPDATE devices SET last_seq = ? WHERE id = ?').run(lastSeq, device);
     db.prepare('UPDATE devices SET synced_at = ? WHERE id = ?').run(syncedAt, device);
+    if (added > 0 || !db.prepare('SELECT 1 FROM integrity WHERE device = ?').get(device)) storeDigest(device);
     return added;
   });
 }
 
-module.exports = { open, close, listDevices, deviceSeen, renameDevice, info, series, careLog, shownCareLog, allRows, syncStart, addSync };
+// ─── Integrity ──────────────────────────────────────────────────────────────
+// After every sync the app stores a SHA-256 over a device's records. Checking later recomputes it:
+// a changed digest means the stored records changed outside the app (a damaged disk, an edited file).
+// It cannot tell that the data came from this Odak; that needs the device's own record chain.
+
+function digestOf(device) {
+  const columns = recordColumns();
+  const hash = crypto.createHash('sha256');
+  let rows = 0;
+  for (const row of db.prepare(`SELECT ${columns.join(', ')} FROM measurements WHERE device = ? ORDER BY time_utc, seq`).all(device)) {
+    hash.update(columns.map((c) => (row[c] === null ? '' : String(row[c]))).join(','));
+    hash.update('\n');
+    rows++;
+  }
+  return { rows, digest: hash.digest('hex') };
+}
+
+function storeDigest(device) {
+  const { rows, digest } = digestOf(device);
+  db.prepare('INSERT OR REPLACE INTO integrity (device, rows, digest, updated_at) VALUES (?, ?, ?, ?)').run(device, rows, digest, Date.now());
+  return digest;
+}
+
+/**
+ * Check the database file and a device's records. Returns { ok, fileOk, rows, digest, stored }:
+ * ok is false when SQLite finds damage or the records no longer match the digest of the last sync.
+ */
+function verify(device) {
+  const check = db.prepare('PRAGMA quick_check').all().map((r) => Object.values(r)[0]);
+  const fileOk = check.length === 1 && check[0] === 'ok';
+  const stored = db.prepare('SELECT rows, digest, updated_at FROM integrity WHERE device = ?').get(device);
+  const now = digestOf(device);
+  if (!stored && now.rows > 0) {
+    // Archives from before 0.9 have no digest yet: start from what is there now
+    storeDigest(device);
+    return { ok: fileOk, fileOk, rows: now.rows, digest: now.digest, stored: null, checkedAt: Date.now() };
+  }
+  const matches = !stored || stored.digest === now.digest;
+  return { ok: fileOk && matches, fileOk, matches, rows: now.rows, digest: now.digest, stored: stored ? { ...stored } : null, checkedAt: Date.now() };
+}
+
+/** Size and contents of the archive for the Archive screen. */
+function stats() {
+  let bytes = 0;
+  for (const file of [DB_FILE, `${DB_FILE}-wal`, DEVICES_FILE]) {
+    try { bytes += fs.statSync(path.join(dbDir, file)).size; } catch (e) { /* not there */ }
+  }
+  const integrity = new Map(db.prepare('SELECT device, rows, digest, updated_at FROM integrity').all().map((r) => [r.device, { ...r }]));
+  return { dir: dbDir, bytes, schema: 1, devices: listDevices().map((d) => ({ ...d, integrity: integrity.get(d.id) || null })) };
+}
+
+module.exports = {
+  DB_FILE, DEVICES_FILE, open, close, isOpen, directory, listDevices, deviceSeen, renameDevice, removeDevice, info, series, careLog,
+  shownCareLog, allRows, syncStart, addSync, verify, stats, digestOf,
+};

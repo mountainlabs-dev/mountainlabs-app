@@ -89,6 +89,8 @@ module.exports = {
       /^\/[^/]+\.(zip|md)$/,
       /^\/forge\.config\.js$/,
       /^\/\.gitignore$/,
+      /^\/\.claude(\/|$)/,
+      /(^|\/)\.DS_Store$/,
     ],
   },
   // serialport ships N-API binaries for every platform (prebuilds/), which work in Electron as they
@@ -104,7 +106,7 @@ module.exports = {
       // Chromium's own strings live in the framework's .lproj folders and are left alone.
       const resources = path.join(buildPath, 'Electron.app', 'Contents', 'Resources');
       for (const dir of fs.readdirSync(resources)) {
-        if (dir.endsWith('.lproj') && !['en.lproj', 'tr.lproj'].includes(dir)) {
+        if (dir.endsWith('.lproj') && !['en.lproj', 'tr.lproj', 'de.lproj', 'ja.lproj'].includes(dir)) {
           fs.rmSync(path.join(resources, dir), { recursive: true });
         }
       }

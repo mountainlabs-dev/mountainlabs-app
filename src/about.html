@@ -72,33 +72,33 @@
       <img src="../assets/icons/odak.png" alt="">
       <div>
         <h1>Mountain Labs</h1>
-        <div class="version"><span data-tr="Sürüm">Version</span> <span id="version">--</span></div>
+        <div class="version"><span data-tr="Sürüm" data-de="Version" data-ja="バージョン">Version</span> <span id="version">--</span></div>
       </div>
     </div>
 
-    <p data-tr="Odak Temiz Hava Asistanı için masaüstü uygulaması: canlı sensör ölçümlerini izleyin, veri kaydedin, sensörleri kalibre edin, cihaz saatini kurun ve yazılımı güncelleyin.">
-      Desktop companion for the Odak Clean Air Assistant: watch live sensor readings,
-      log data, calibrate the sensors, set the device clock and update the firmware.
+    <p data-tr="Odak Temiz Hava Asistanı için masaüstü uygulaması: havayı canlı izleyin, tüm ölçümleri kendi arşivinizde saklayın, günlerinizi analiz edin, gün planınızı ayarlayın ve yazılımı güncelleyin." data-de="Desktop-App für den Odak Clean Air Assistant: Luft live verfolgen, alle Messwerte im eigenen Archiv aufbewahren, Tage analysieren, den Tagesplan festlegen und die Firmware aktualisieren." data-ja="Odak Clean Air Assistant用のデスクトップアプリ。空気をリアルタイムで確認し、すべての測定値を自分のアーカイブに保存し、毎日を分析し、1日のプランを設定し、ファームウェアをアップデートできます。">
+      Desktop companion for the Odak Clean Air Assistant: watch the air live, keep every
+      measurement in your own archive, analyse your days, set your day plan and update the firmware.
     </p>
 
-    <h2 data-tr="Mountain Labs Hakkında">About Mountain Labs</h2>
-    <p data-tr-html="Mountain Labs, e-mürekkep ekranlı ahşap bir hava kalitesi monitörü olan &lt;b&gt;Odak Temiz Hava Asistanı&lt;/b&gt;'nı tasarlar ve üretir. Odak; evde daha temiz hava solumanıza yardımcı olmak için CO&lt;sub&gt;2&lt;/sub&gt;, PM2.5 ve VOC ölçer.">
+    <h2 data-tr="Mountain Labs Hakkında" data-de="Über Mountain Labs" data-ja="Mountain Labsについて">About Mountain Labs</h2>
+    <p data-tr-html="Mountain Labs, e-mürekkep ekranlı ahşap bir hava kalitesi monitörü olan &lt;b&gt;Odak Temiz Hava Asistanı&lt;/b&gt;'nı tasarlar ve üretir. Odak; evde daha temiz hava solumanıza yardımcı olmak için CO&lt;sub&gt;2&lt;/sub&gt;, PM2.5 ve VOC ölçer." data-ja-html="Mountain Labsは、E Inkディスプレイを備えた木製の空気質モニター&lt;b&gt;Odak Clean Air Assistant&lt;/b&gt;を設計・製造しています。OdakはCO&lt;sub&gt;2&lt;/sub&gt;、PM2.5、VOCを測定し、家でよりきれいな空気を吸えるようサポートします。" data-de-html="Mountain Labs entwickelt und baut den &lt;b&gt;Odak Clean Air Assistant&lt;/b&gt;, einen Luftqualitätsmonitor aus Holz mit E-Ink-Display. Odak misst CO&lt;sub&gt;2&lt;/sub&gt;, PM2.5 und VOC und hilft Ihnen, zu Hause sauberere Luft zu atmen.">
       Mountain Labs designs and builds the <b>Odak Clean Air Assistant</b>, a wooden
       air quality monitor with an e-ink display. Odak measures CO<sub>2</sub>, PM2.5
       and VOCs to help you breathe cleaner air at home.
     </p>
 
-    <h2 data-tr="Bağlantılar">Links</h2>
+    <h2 data-tr="Bağlantılar" data-de="Links" data-ja="リンク">Links</h2>
     <ul class="links">
-      <li><span data-tr="Web sitesi">Website</span><a href="https://mountainlabs.io" target="_blank">mountainlabs.io</a></li>
-      <li><span data-tr="Kaynak kodu">Source</span><a href="https://github.com/mountainlabs-dev/odak-gui" target="_blank">github.com/mountainlabs-dev/odak-gui</a></li>
+      <li><span data-tr="Web sitesi" data-de="Website" data-ja="Webサイト">Website</span><a href="https://mountainlabs.io" target="_blank">mountainlabs.io</a></li>
+      <li><span data-tr="Kaynak kodu" data-de="Quellcode" data-ja="ソースコード">Source</span><a href="https://github.com/mountainlabs-dev/odak-gui" target="_blank">github.com/mountainlabs-dev/odak-gui</a></li>
       <li><span>LinkedIn</span><a href="https://www.linkedin.com/company/mountainlabs-as" target="_blank">mountainlabs-as</a></li>
       <li><span>Instagram</span><a href="https://www.instagram.com/inmountainlabs/" target="_blank">@inmountainlabs</a></li>
       <li><span>X</span><a href="https://x.com/mountainlabs" target="_blank">@mountainlabs</a></li>
     </ul>
 
     <footer>
-      © <span id="year"></span> Mountain Labs · <span data-tr="MIT Lisansı ile yayımlanmıştır">Released under the MIT License</span>
+      © <span id="year"></span> Mountain Labs · <span data-tr="MIT Lisansı ile yayımlanmıştır" data-de="Veröffentlicht unter der MIT-Lizenz" data-ja="MITライセンスで公開">Released under the MIT License</span>
     </footer>
   </main>
 
@@ -107,12 +107,14 @@
     const params = new URLSearchParams(window.location.search);
     document.getElementById('version').textContent = params.get('version') || '--';
     document.getElementById('year').textContent = new Date().getFullYear();
-    // ...and the interface language; the Turkish text sits on each element
-    if (params.get('lang') === 'tr') {
-      document.documentElement.lang = 'tr';
-      document.title = 'Mountain Labs Hakkında';
-      for (const el of document.querySelectorAll('[data-tr]')) el.textContent = el.dataset.tr;
-      for (const el of document.querySelectorAll('[data-tr-html]')) el.innerHTML = el.dataset.trHtml;
+    // ...and the interface language; the Turkish, German and Japanese text sit on each element
+    const lang = params.get('lang');
+    const TITLES = { tr: 'Mountain Labs Hakkında', de: 'Über Mountain Labs', ja: 'Mountain Labsについて' };
+    if (TITLES[lang]) {
+      document.documentElement.lang = lang;
+      document.title = TITLES[lang];
+      for (const el of document.querySelectorAll(`[data-${lang}]`)) el.textContent = el.dataset[lang];
+      for (const el of document.querySelectorAll(`[data-${lang}-html]`)) el.innerHTML = el.dataset[`${lang}Html`];
     }
   </script>
 </body>

@@ -3,8 +3,25 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 // Expose protected APIs to renderer process
 contextBridge.exposeInMainWorld('api', {
-  // Interface language ('en' | 'tr') for the menus and dialogs of the main process
+  // Interface language ('en' | 'tr' | 'de') for the menus and dialogs of the main process
   setLanguage: (lang) => ipcRenderer.send('set-language', lang),
+
+  // App setup, settings and the archive folder
+  appInfo: () => ipcRenderer.invoke('app-info'),
+  setSettings: (changes) => ipcRenderer.invoke('settings-set', changes),
+  setupArchive: (request) => ipcRenderer.invoke('setup-archive', request),
+  chooseArchive: () => ipcRenderer.invoke('archive-choose'),
+  revealArchive: () => ipcRenderer.invoke('archive-reveal'),
+  archiveStats: () => ipcRenderer.invoke('archive-stats'),
+  verifyArchive: (device) => ipcRenderer.invoke('archive-verify', device),
+  exportArchive: (meta) => ipcRenderer.invoke('archive-export', meta),
+  setTrayStatus: (text) => ipcRenderer.send('tray-status', text),
+  quitReady: () => ipcRenderer.send('quit-ready'),
+  // Menu, tray and quit: { name: 'page' | 'sync' | 'export' | 'settings' | 'quit', data }
+  onAppCommand: (callback) => {
+    ipcRenderer.on('app-command', (event, data) => callback(data));
+    return () => ipcRenderer.removeAllListeners('app-command');
+  },
 
   // Serial communication
   getPorts: () => ipcRenderer.on('ports-list', (event, ports) => ports),
@@ -30,6 +47,7 @@ contextBridge.exposeInMainWorld('api', {
   // Devices, told apart by their USB serial number
   deviceSeen: (id) => ipcRenderer.invoke('device-seen', id),
   renameDevice: (id, name) => ipcRenderer.invoke('device-rename', id, name),
+  removeDevice: (id, label, count) => ipcRenderer.invoke('device-remove', id, label, count),
   openHistoryFile: () => ipcRenderer.invoke('open-history-file'),
   saveBackup: (backup) => ipcRenderer.invoke('save-backup', backup),
   

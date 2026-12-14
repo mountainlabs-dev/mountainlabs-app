@@ -27,916 +27,641 @@
     </div>
   </div>
 
-  <!-- Header -->
-  <header class="bg-white text-dark py-2">
-    <div class="container-fluid">
-      <div class="row align-items-center">
-        <div class="col-auto d-flex align-items-center">
-          <img src="../assets/icons/odak.png" alt="ODAK Logo" class="me-2" style="height: 32px; width: auto;">
-          <h4 class="m-0 fw-bold">Mountain Labs</h4>
-          <span class="ms-2 text-muted small">Odak Air Quality Monitor</span>
-        </div>
-        <div class="col text-end">
-          <button id="user-btn" class="btn btn-sm btn-light border me-2 align-middle" title="Your name">
-            <i class="bi bi-person"></i> <span id="user-name"></span>
-          </button>
-          <select id="lang-select" class="form-select form-select-sm d-inline-block w-auto me-3 align-middle" aria-label="Language">
-            <option value="en">English</option>
-            <option value="tr">Türkçe</option>
-          </select>
-          <div id="connection-status" class="d-inline-block me-3">
-            <span class="badge disconnected"><i class="bi bi-broadcast me-1"></i> Disconnected</span>
-          </div>
-          <span id="error-message" class="text-danger"></span>
-        </div>
+  <!-- Windows: the window draws its own title bar; the system buttons sit on top of it -->
+  <div class="win-titlebar" aria-hidden="true">
+    <svg width="14" height="14" viewBox="0 0 40 40" fill="none" stroke="#2C5944" stroke-width="3"><path d="M12 4 L20 17 L28 4"/><path d="M20 17 L5 36 H35 Z"/><path d="M16 36 V28 H24 V36"/></svg>
+    Mountain Labs
+  </div>
+
+  <div class="shell">
+    <!-- ─── Sidebar ─────────────────────────────────────────────────────── -->
+    <nav class="sidebar" aria-label="Main navigation">
+      <div class="sidebar-drag"></div>
+      <div class="sb-brand" aria-label="Mountain Labs">
+        <img class="sb-brand-tile" src="../assets/images/mountain-labs-tile.png" alt="" draggable="false">
+        <img class="sb-brand-word" src="../assets/images/mountain-labs-wordmark.svg" alt="Mountain Labs" draggable="false">
       </div>
-    </div>
-  </header>
+      <section class="sb-devices" aria-label="Devices">
+        <span class="sb-label">Devices</span>
+        <div id="sb-device-list" class="sb-device-list"></div>
+        <span class="sb-hint" id="sb-hint">A new Odak shows up here when you plug it in.</span>
+      </section>
 
-  <div class="container-fluid mt-3">
-    <div class="row">
-      <!-- Sidebar -->
-      <div class="col-lg-3 col-md-4 sidebar pb-3">
-        <!-- Device Connection Card -->
-        <div class="card">
-          <div class="card-header card-header-colored card-header-primary">
-            <i class="bi bi-usb-symbol me-1"></i> Device Connection
-          </div>
-          <div class="card-body">
-            <div class="mb-3">
-              <label for="port-select" class="form-label text-muted fw-medium">Select Port</label>
-              <div class="d-flex">
-                <select id="port-select" class="form-select me-2"></select>
-                <button id="refresh-ports" class="btn btn-light border" title="Refresh Ports">
-                  <i class="bi bi-arrow-clockwise"></i>
-                </button>
-              </div>
-            </div>
-            <div class="mb-3 d-grid gap-2">
-              <button id="connect-btn" class="btn btn-primary"><i class="bi bi-plug-fill me-1"></i> Connect</button>
-              <button id="disconnect-btn" class="btn btn-outline-danger" disabled><i class="bi bi-power me-1"></i> Disconnect</button>
-            </div>
-            <table class="table table-sm small mb-0 readings-table">
-              <tbody>
-                <tr><th>Device</th><td>
-                  <span id="info-device">--</span>
-                  <button id="device-rename-btn" class="btn btn-link btn-sm p-0 ms-1 d-none" title="Rename this device"><i class="bi bi-pencil"></i></button>
-                </td></tr>
-                <tr><th>Firmware</th><td id="info-firmware">--</td></tr>
-                <tr><th>Battery</th><td id="info-battery-v">--</td></tr>
-              </tbody>
-            </table>
-          </div>
-        </div>
-
-        <!-- Device Clock Card -->
-        <div class="card">
-          <div class="card-header card-header-colored card-header-primary">
-            <i class="bi bi-clock me-1"></i> Device Clock
-          </div>
-          <div class="card-body">
-            <div class="small text-muted">This computer's time</div>
-            <div id="clock-now" class="fs-5 fw-semibold readings-value d-inline-block mb-1">--</div>
-            <div id="clock-tz" class="small text-muted mb-3">--</div>
-            <div class="d-grid mb-2">
-              <button id="set-time-btn" class="btn btn-outline-primary" disabled>
-                <i class="bi bi-clock-history me-1"></i> Set Device Time
-              </button>
-            </div>
-            <div class="form-check form-switch mb-2">
-              <input class="form-check-input" type="checkbox" id="auto-time-toggle" checked>
-              <label class="form-check-label small fw-medium" for="auto-time-toggle">Set time automatically on connect</label>
-            </div>
-            <div id="clock-device" class="small mb-1"></div>
-            <div id="clock-status" class="small text-muted"></div>
-          </div>
-        </div>
-
-        <!-- Data Logging Card -->
-        <div class="card">
-          <div class="card-header card-header-colored card-header-primary">
-            <i class="bi bi-journal-text me-1"></i> Data Logging
-          </div>
-          <div class="card-body">
-            <div class="form-check form-switch mb-3">
-              <input class="form-check-input" type="checkbox" id="logging-toggle">
-              <label class="form-check-label fw-medium" for="logging-toggle">Enable Logging</label>
-            </div>
-            <div class="d-grid">
-              <button id="select-log-file" class="btn btn-outline-primary"><i class="bi bi-folder2-open me-1"></i> Select Log File</button>
-            </div>
-            <div id="log-file-path" class="text-muted mt-2 small text-truncate"></div>
-            <div id="log-count" class="text-muted small"></div>
-          </div>
-        </div>
-
-        <!-- Device History Card (measurements stored in the device's flash) -->
-        <div class="card">
-          <div class="card-header card-header-colored card-header-primary">
-            <i class="bi bi-clock-history me-1"></i> Device History
-          </div>
-          <div class="card-body">
-            <p class="text-muted small mb-3">
-              The device stores every measurement in its memory. Download them as CSV or JSON.
-            </p>
-            <div class="d-grid">
-              <button id="download-history-btn" class="btn btn-outline-primary" disabled>
-                <i class="bi bi-download me-1"></i> Download History
-              </button>
-            </div>
-            <div class="progress mt-2 d-none" id="history-progress-container" style="height: 6px;">
-              <div class="progress-bar progress-bar-striped progress-bar-animated" id="history-progress" role="progressbar" style="width: 0%"></div>
-            </div>
-            <div id="history-status" class="small text-muted mt-2"></div>
-          </div>
-        </div>
+      <div class="sb-nav">
+        <button type="button" class="nav-item" data-page="today">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 12 7 12 10 5 14 19 17 12 21 12"/></svg>Today</button>
+        <button type="button" class="nav-item" data-page="analyses">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><line x1="5" y1="20" x2="5" y2="12"/><line x1="12" y1="20" x2="12" y2="5"/><line x1="19" y1="20" x2="19" y2="9"/></svg>Analyses</button>
+        <button type="button" class="nav-item" data-page="plan">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="2"/><line x1="3.5" y1="10" x2="20.5" y2="10"/><line x1="8" y1="3" x2="8" y2="7"/><line x1="16" y1="3" x2="16" y2="7"/></svg>My Plan</button>
+        <button type="button" class="nav-item" data-page="archive">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9"/><line x1="10" y1="13" x2="14" y2="13"/></svg>Archive</button>
+        <button type="button" class="nav-item" data-page="device">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="6" y="3" width="12" height="18" rx="3"/><line x1="10" y1="17" x2="14" y2="17"/></svg>Device</button>
       </div>
 
-      <!-- Main Content -->
-      <div class="col-lg-9 col-md-8 main-content">
-        <ul class="nav nav-tabs mb-3" id="mainTabs" role="tablist">
-          <li class="nav-item" role="presentation">
-            <button class="nav-link active" id="dashboard-tab" data-bs-toggle="tab" data-bs-target="#dashboard" type="button" role="tab">
-              <i class="bi bi-speedometer2 me-1"></i> Dashboard
-            </button>
-          </li>
-          <li class="nav-item" role="presentation">
-            <button class="nav-link" id="insights-tab" data-bs-toggle="tab" data-bs-target="#insights" type="button" role="tab">
-              <i class="bi bi-bar-chart-line me-1"></i> Insights
-            </button>
-          </li>
-          <li class="nav-item" role="presentation">
-            <button class="nav-link" id="schedule-tab" data-bs-toggle="tab" data-bs-target="#schedule" type="button" role="tab">
-              <i class="bi bi-calendar-week me-1"></i> My Plan
-            </button>
-          </li>
-          <li class="nav-item" role="presentation">
-            <button class="nav-link" id="cli-tab" data-bs-toggle="tab" data-bs-target="#cli" type="button" role="tab">
-              <i class="bi bi-terminal me-1"></i> CLI Interface
-            </button>
-          </li>
-          <li class="nav-item" role="presentation">
-            <button class="nav-link" id="firmware-tab" data-bs-toggle="tab" data-bs-target="#firmware" type="button" role="tab">
-              <i class="bi bi-arrow-up-circle me-1"></i> Firmware Update
-            </button>
-          </li>
-        </ul>
+      <div class="sb-grow"></div>
 
-        <div class="tab-content" id="mainTabsContent">
-          <!-- Dashboard Tab -->
-          <div class="tab-pane fade show active" id="dashboard" role="tabpanel">
-            <!-- Quick Stats Cards -->
-            <div class="row gx-3 mb-4 row justify-content-center">
-              <div class="col-md-3 col-sm-6 mb-3">
-                <div class="stat-card bg-light-amber">
-                  <div class="stat-card-body">
-                    <i class="bi bi-cloud-fog stat-icon text-amber"></i>
-                    <div class="stat-card-info">
-                      <h5>CO<sub>2</sub></h5>
-                      <h3 id="stat-co2">--</h3>
-                    </div>
-                  </div>
-                </div>
-              </div>
-              <div class="col-md-3 col-sm-6 mb-3">
-                <div class="stat-card bg-light-purple">
-                  <div class="stat-card-body">
-                    <i class="bi bi-lungs stat-icon text-purple"></i>
-                    <div class="stat-card-info">
-                      <h5>AQI</h5>
-                      <h3 id="stat-aqi">--</h3>
-                    </div>
-                  </div>
-                </div>
-              </div>
-              <div class="col-md-3 col-sm-6 mb-3">
-                <div class="stat-card bg-light-gray">
-                  <div class="stat-card-body">
-                    <i class="bi bi-wind stat-icon text-gray"></i>
-                    <div class="stat-card-info">
-                      <h5>VOC</h5>
-                      <h3 id="stat-voc">--</h3>
-                    </div>
-                  </div>
-                </div>
-              </div>
-              <div class="col-md-3 col-sm-6 mb-3">
-                <div class="stat-card bg-light-danger">
-                  <div class="stat-card-body">
-                    <i class="bi bi-thermometer-half stat-icon text-danger"></i>
-                    <div class="stat-card-info">
-                      <h5>Temperature</h5>
-                      <h3 id="stat-temp">--</h3>
-                    </div>
-                  </div>
-                </div>
-              </div>
-              <div class="col-md-3 col-sm-6 mb-3">
-                <div class="stat-card bg-light-primary">
-                  <div class="stat-card-body">
-                    <i class="bi bi-droplet-half stat-icon text-primary"></i>
-                    <div class="stat-card-info">
-                      <h5>Humidity</h5>
-                      <h3 id="stat-humidity">--</h3>
-                    </div>
-                  </div>
-                </div>
-              </div>
-              <div class="col-md-3 col-sm-6 mb-3">
-                <div class="stat-card bg-light-green">
-                  <div class="stat-card-body">
-                    <i class="bi bi-dice-1 stat-icon text-green"></i>
-                    <div class="stat-card-info">
-                      <h5>PM1.0</h5>
-                      <h3 id="stat-pm1">--</h3>
-                    </div>
-                  </div>
-                </div>
-              </div>
-              <div class="col-md-3 col-sm-6 mb-3">
-                <div class="stat-card bg-light-orange">
-                  <div class="stat-card-body">
-                    <i class="bi bi-dice-2 stat-icon text-orange"></i>
-                    <div class="stat-card-info">
-                      <h5>PM2.5</h5>
-                      <h3 id="stat-pm25">--</h3>
-                    </div>
-                  </div>
-                </div>
-              </div>
-              <div class="col-md-3 col-sm-6 mb-3">
-                <div class="stat-card bg-light-yellow">
-                  <div class="stat-card-body">
-                    <i class="bi bi-dice-3 stat-icon text-yellow"></i>
-                    <div class="stat-card-info">
-                      <h5>PM10</h5>
-                      <h3 id="stat-pm10">--</h3>
-                    </div>
-                  </div>
-                </div>
-              </div>
-              <div class="col-md-3 col-sm-6 mb-3">
-                <div class="stat-card bg-light-violet">
-                  <div class="stat-card-body">
-                    <i class="bi bi-speedometer stat-icon text-violet"></i>
-                    <div class="stat-card-info">
-                      <h5>Pressure</h5>
-                      <h3 id="stat-pressure">--</h3>
-                    </div>
-                  </div>
-                </div>
-              </div>
-              <div class="col-md-3 col-sm-6 mb-3">
-                <div class="stat-card bg-light-forest">
-                  <div class="stat-card-body">
-                    <i class="bi bi-geo-alt stat-icon text-forest"></i>
-                    <div class="stat-card-info">
-                      <h5>Elevation</h5>
-                      <h3 id="stat-elevation">--</h3>
-                    </div>
-                  </div>
-                </div>
-              </div>
-              <div class="col-md-3 col-sm-6 mb-3">
-                <div class="stat-card bg-light-cyan">
-                  <div class="stat-card-body">
-                    <i class="bi bi-battery-half stat-icon text-cyan"></i>
-                    <div class="stat-card-info">
-                      <h5>Battery</h5>
-                      <h3 id="stat-batt">--</h3>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
+      <button type="button" class="nav-item nav-settings" id="nav-settings">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>Settings</button>
 
-            <!-- Charts -->
-            <div class="card">
-                <div class="card-header d-flex justify-content-between align-items-center">
-                    <span><i class="bi bi-graph-up me-1"></i> Sensor Data Visualization</span>
-                    <button id="clear-charts" class="btn btn-sm btn-outline-secondary">
-                        <i class="bi bi-eraser me-1"></i> Clear Charts
-                    </button>
-                </div>
-                <div class="card-body">
-                    <div class="row">
-                        <div class="col-lg-6 mb-4">
-                            <div class="chart-container">
-                                <canvas id="co2Chart"></canvas>
-                            </div>
-                        </div>
-                        <div class="col-lg-6 mb-4">
-                          <div class="chart-container">
-                            <canvas id="aqiChart"></canvas>
-                          </div>
-                        </div>
-                        <div class="col-lg-6 mb-4">
-                          <div class="chart-container">
-                            <canvas id="vocChart"></canvas>
-                          </div>
-                        </div>
-                        <div class="col-lg-6 mb-4">
-                            <div class="chart-container">
-                            <canvas id="tempHumChart"></canvas>
-                            </div>
-                        </div>
-                        <div class="col-lg-6 mb-4">
-                            <div class="chart-container">
-                            <canvas id="pmChart"></canvas>
-                            </div>
-                        </div>
-                        <div class="col-lg-6 mb-4">
-                            <div class="chart-container">
-                            <canvas id="pressureChart"></canvas>
-                            </div>
-                        </div>
-                        <div class="col-lg-6 mb-4">
-                            <div class="chart-container">
-                            <canvas id="elevationChart"></canvas>
-                            </div>
-                        </div>
-                        <div class="col-lg-6 mb-4">
-                            <div class="chart-container">
-                            <canvas id="batteryChart"></canvas>
-                            </div>
-                        </div>
-                </div>
-              </div>
-            </div>
+      <button type="button" class="sb-archive" id="sb-archive" data-goto="archive">
+        <span class="sb-archive-title" id="sb-archive-title-row">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="5 12 10 17 19 7"/></svg>
+          <span id="sb-archive-title">Archive</span>
+        </span>
+        <span class="sb-archive-sub" id="sb-archive-sub"></span>
+      </button>
+    </nav>
+
+    <main class="content" id="content">
+      <div id="error-message" class="error-toast" role="status" aria-live="polite"></div>
+
+      <!-- ─── Today ─────────────────────────────────────────────────────── -->
+      <section class="page" id="page-today" aria-labelledby="today-h">
+        <header class="page-head">
+          <div class="page-titles">
+            <h1 id="today-h">Today</h1>
+            <span class="page-sub" id="today-sub"></span>
           </div>
+          <div class="head-actions">
+            <button type="button" class="btn-ml" id="today-export">Export…</button>
+            <button type="button" class="btn-ml primary" id="today-sync">Sync from device</button>
+          </div>
+        </header>
 
-          <!-- CLI Interface Tab -->
-          <!-- Insights Tab: history stored on the device, by day / week / month -->
-          <div class="tab-pane fade" id="insights" role="tabpanel">
-            <div id="ins-drop" class="ins-drop d-none"><i class="bi bi-box-arrow-in-down"></i> Drop to import</div>
+        <div id="today-banner" class="banner d-none" role="status">
+          <span id="today-banner-text"></span>
+          <button type="button" class="link-btn" id="today-banner-switch"></button>
+        </div>
 
-            <div class="ins-bar">
-              <div class="btn-group" role="group" aria-label="Period">
-                <button class="btn btn-sm btn-outline-primary active" data-view="day">Day</button>
-                <button class="btn btn-sm btn-outline-primary" data-view="week">Week</button>
-                <button class="btn btn-sm btn-outline-primary" data-view="month">Month</button>
-                <button class="btn btn-sm btn-outline-primary" data-view="sixmonths">6 Months</button>
-              </div>
-              <div class="ins-nav">
-                <button id="ins-prev" class="ins-nav-btn" title="Previous"><i class="bi bi-chevron-left"></i></button>
-                <div class="ins-date-wrap">
-                  <button id="ins-date-btn" class="ins-date-btn" title="Choose a date"><span id="ins-title"></span></button>
-                  <input type="date" id="ins-date" class="ins-date-input" tabindex="-1" aria-label="Choose a date">
+        <div id="today-live">
+          <section class="panel hero" aria-label="Air now">
+            <div class="hero-main">
+              <span class="eyebrow">Now</span>
+              <span class="hero-title" id="hero-title">—</span>
+              <span class="hero-sub" id="hero-sub"></span>
+            </div>
+            <div class="hero-stats">
+              <div><span class="stat-label" id="hero-avg-label">Average today</span><span class="stat-value" id="hero-avg">—</span></div>
+              <div><span class="stat-label" id="hero-max-label">Highest today</span><span class="stat-value" id="hero-max">—</span></div>
+              <div><span class="stat-label">Good air</span><span class="stat-value" id="hero-good">—</span></div>
+            </div>
+          </section>
+
+          <section class="panel history" aria-labelledby="history-h">
+            <div class="panel-row">
+              <h2 id="history-h">History</h2>
+              <div class="panel-tools">
+                <div class="segmented" role="group" aria-label="Time range" id="today-ranges">
+                  <button type="button" data-range="1h">1 h</button>
+                  <button type="button" data-range="6h">6 h</button>
+                  <button type="button" data-range="24h">24 h</button>
+                  <button type="button" data-range="7d">7 days</button>
+                  <button type="button" data-range="30d">30 days</button>
+                  <button type="button" data-range="custom">Custom</button>
                 </div>
-                <button id="ins-next" class="ins-nav-btn" title="Next"><i class="bi bi-chevron-right"></i></button>
-                <button id="ins-today" class="btn btn-sm btn-link">Today</button>
-              </div>
-              <div class="ins-actions">
-                <select id="ins-device" class="form-select form-select-sm d-none" aria-label="Device"></select>
-                <select id="ins-metric" class="form-select form-select-sm" aria-label="Measurement">
+                <select id="today-metric" class="select-ml" aria-label="Measurement">
+                  <option value="iaq">IAQ</option>
                   <option value="co2">CO₂</option>
                   <option value="pm25">PM2.5</option>
-                  <option value="voc">VOC index</option>
-                  <option value="temp">Temperature</option>
+                  <option value="voc">TVOC</option>
                   <option value="hum">Humidity</option>
+                  <option value="temp">Temperature</option>
+                  <option value="pressure">Pressure</option>
                 </select>
-                <button id="ins-sync-btn" class="btn btn-sm btn-primary" disabled>
-                  <i class="bi bi-arrow-repeat me-1"></i> Sync from device
-                </button>
-                <div class="dropdown">
-                  <button class="btn btn-sm btn-light border" data-bs-toggle="dropdown" aria-expanded="false" title="More" aria-label="More">
-                    <i class="bi bi-three-dots"></i>
-                  </button>
-                  <ul class="dropdown-menu dropdown-menu-end">
-                    <li><button id="ins-open-btn" class="dropdown-item" title="Import an Odak backup or a saved CSV / JSON history (or drop the file here)">
-                      <i class="bi bi-box-arrow-in-down me-2"></i>Import
-                    </button></li>
-                    <li><button id="ins-export-btn" class="dropdown-item" title="Save a backup with all measurements, Air Coach history and your plan" disabled>
-                      <i class="bi bi-box-arrow-up me-2"></i>Export backup
-                    </button></li>
-                  </ul>
-                </div>
               </div>
             </div>
-
-            <div class="progress mb-2 d-none" id="ins-progress-container" style="height: 4px;">
-              <div class="progress-bar progress-bar-striped progress-bar-animated" id="ins-progress" role="progressbar" style="width: 0%"></div>
+            <div class="custom-range d-none" id="today-custom">
+              <div class="field"><label for="custom-start">Start</label><input id="custom-start" type="datetime-local" class="input-ml"></div>
+              <div class="field"><label for="custom-end">End</label><input id="custom-end" type="datetime-local" class="input-ml"></div>
+              <button type="button" class="btn-ml primary small" id="custom-apply">Apply</button>
+              <span class="muted small-text grow">Any range from the first record in the archive until today; long ranges show averages.</span>
             </div>
-            <div id="ins-status" class="small text-muted mb-2"></div>
+            <div class="chart-box"><canvas id="today-chart" aria-label="History chart" role="img"></canvas></div>
+            <span class="muted small-text" id="today-chart-note"></span>
+          </section>
 
-            <div id="ins-summary"></div>
-            <div class="ins-panel">
-              <div id="ins-content"></div>
-              <div id="ins-chart-wrap" class="chart-container">
-                <canvas id="ins-chart"></canvas>
-              </div>
-              <div id="ins-note" class="ins-note mt-2"></div>
+          <section class="metric-grid" id="today-metrics" aria-label="Measurements"></section>
+
+          <section class="two-col">
+            <div class="panel" id="today-coach-card">
+              <h2>Air Coach</h2>
+              <p class="body-text" id="today-coach-text"></p>
+              <span class="muted" id="today-coach-count"></span>
             </div>
-            <div id="ins-coach"></div>
-            <div id="ins-data-info" class="ins-note mt-3"></div>
+            <div class="panel notice-warm d-none" id="today-charging">
+              <h2>Charging</h2>
+              <p class="body-text">The case warms up while charging, so temperature and humidity can read a few degrees high. These readings are marked "charging" in the archive.</p>
+            </div>
+          </section>
+        </div>
+
+        <section class="panel offline d-none" id="today-offline">
+          <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#2C5944" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="3" width="12" height="18" rx="3"/><line x1="10" y1="17" x2="14" y2="17"/></svg>
+          <h2 id="offline-title"></h2>
+          <p class="body-text" id="offline-text"></p>
+          <div class="btn-row" id="offline-actions">
+            <button type="button" class="btn-ml primary" data-goto="analyses">Open in Analyses</button>
+            <button type="button" class="btn-ml" data-goto="archive">Show in Archive</button>
           </div>
+        </section>
 
-          <!-- My Plan Tab: priorities, weekday and weekend day plans -->
-          <div class="tab-pane fade" id="schedule" role="tabpanel">
-            <div class="card">
-              <div class="card-header"><i class="bi bi-heart-pulse me-1"></i> What matters to you</div>
-              <div class="card-body">
-                <p class="text-muted small mb-3">
-                  Choose up to two. Odak's Air Coach watches the triggers behind them more closely and suggests actions on its screen.
-                  Insights shows how your air changed for each of them.
-                </p>
-                <div class="priority-picker">
-                  <label class="priority-option"><input type="checkbox" class="priority-check" value="0">
-                    <span><i class="bi bi-flower1"></i><b>Allergy</b><small>Fine dust, pollen-size particles, damp air, irritants</small></span></label>
-                  <label class="priority-option"><input type="checkbox" class="priority-check" value="1">
-                    <span><i class="bi bi-shield-plus"></i><b>Infection</b><small>Stale air already breathed by others, very dry air</small></span></label>
-                  <label class="priority-option"><input type="checkbox" class="priority-check" value="2">
-                    <span><i class="bi bi-lightning-charge"></i><b>Fatigue &amp; migraine</b><small>High CO₂, irritants, heat, dry air</small></span></label>
-                  <label class="priority-option"><input type="checkbox" class="priority-check" value="3">
-                    <span><i class="bi bi-bullseye"></i><b>Focus &amp; productivity</b><small>Fresh air and a comfortable room while you work</small></span></label>
-                </div>
-                <div class="d-flex flex-wrap gap-2 mt-3 align-items-center">
-                  <button id="prio-save-btn" class="btn btn-primary" disabled><i class="bi bi-upload me-1"></i> Save to device</button>
-                  <span id="prio-status" class="small text-muted"></span>
-                </div>
-              </div>
-            </div>
-            <div class="card">
-              <div class="card-header"><i class="bi bi-calendar-week me-1"></i> Your day</div>
-              <div class="card-body">
-                <p class="text-muted small mb-3" data-i18n-html>
-                  Tell Odak when you wake up, focus, rest and sleep. Each part starts at its time and lasts until the next one,
-                  so sleep can run past midnight. Odak rates the air for each part of your day on its <b>My day</b> screens,
-                  and the <b>Insights</b> tab uses the same schedule.
-                </p>
-                <div class="row g-3">
-                  <div class="col-xl-6">
-                    <div class="schedule-profile" data-profile="weekday">
-                      <div class="d-flex justify-content-between align-items-center mb-2">
-                        <h6 class="fw-semibold mb-0"><i class="bi bi-briefcase me-1"></i> Weekdays <span class="text-muted fw-normal small">Mon – Fri</span></h6>
-                      </div>
-                      <div class="schedule-row">
-                        <label for="sched-weekday-0" class="fw-medium"><span class="phase-dot" style="background:#f2b632"></span><i class="bi bi-sunrise me-1"></i>Wake</label>
-                        <span class="sched-duration small text-muted" id="sched-dur-weekday-0"></span>
-                        <input type="time" class="form-control form-control-sm" id="sched-weekday-0" value="07:00">
-                      </div>
-                      <div class="schedule-row">
-                        <label for="sched-weekday-1" class="fw-medium"><span class="phase-dot" style="background:#3a8dff"></span><i class="bi bi-laptop me-1"></i>Focus</label>
-                        <span class="sched-duration small text-muted" id="sched-dur-weekday-1"></span>
-                        <input type="time" class="form-control form-control-sm" id="sched-weekday-1" value="09:00">
-                      </div>
-                      <div class="schedule-row">
-                        <label for="sched-weekday-2" class="fw-medium"><span class="phase-dot" style="background:#20a671"></span><i class="bi bi-cup-hot me-1"></i>Rest</label>
-                        <span class="sched-duration small text-muted" id="sched-dur-weekday-2"></span>
-                        <input type="time" class="form-control form-control-sm" id="sched-weekday-2" value="18:00">
-                      </div>
-                      <div class="schedule-row">
-                        <label for="sched-weekday-3" class="fw-medium"><span class="phase-dot" style="background:#6f42c1"></span><i class="bi bi-moon-stars me-1"></i>Sleep</label>
-                        <span class="sched-duration small text-muted" id="sched-dur-weekday-3"></span>
-                        <input type="time" class="form-control form-control-sm" id="sched-weekday-3" value="23:00">
-                      </div>
-                      <div class="sched-bar mt-2" id="sched-bar-weekday"></div>
-                    </div>
-                  </div>
-                  <div class="col-xl-6">
-                    <div class="schedule-profile" data-profile="weekend">
-                      <div class="d-flex justify-content-between align-items-center mb-2">
-                        <h6 class="fw-semibold mb-0"><i class="bi bi-tree me-1"></i> Weekend <span class="text-muted fw-normal small">Sat – Sun</span></h6>
-                        <button id="sched-copy-btn" class="btn btn-sm btn-link p-0" title="Use the weekday times for the weekend">
-                          <i class="bi bi-files me-1"></i>Same as weekdays
-                        </button>
-                      </div>
-                      <div class="schedule-row">
-                        <label for="sched-weekend-0" class="fw-medium"><span class="phase-dot" style="background:#f2b632"></span><i class="bi bi-sunrise me-1"></i>Wake</label>
-                        <span class="sched-duration small text-muted" id="sched-dur-weekend-0"></span>
-                        <input type="time" class="form-control form-control-sm" id="sched-weekend-0" value="09:00">
-                      </div>
-                      <div class="schedule-row">
-                        <label for="sched-weekend-1" class="fw-medium"><span class="phase-dot" style="background:#3a8dff"></span><i class="bi bi-laptop me-1"></i>Focus</label>
-                        <span class="sched-duration small text-muted" id="sched-dur-weekend-1"></span>
-                        <input type="time" class="form-control form-control-sm" id="sched-weekend-1" value="11:00">
-                      </div>
-                      <div class="schedule-row">
-                        <label for="sched-weekend-2" class="fw-medium"><span class="phase-dot" style="background:#20a671"></span><i class="bi bi-cup-hot me-1"></i>Rest</label>
-                        <span class="sched-duration small text-muted" id="sched-dur-weekend-2"></span>
-                        <input type="time" class="form-control form-control-sm" id="sched-weekend-2" value="19:00">
-                      </div>
-                      <div class="schedule-row">
-                        <label for="sched-weekend-3" class="fw-medium"><span class="phase-dot" style="background:#6f42c1"></span><i class="bi bi-moon-stars me-1"></i>Sleep</label>
-                        <span class="sched-duration small text-muted" id="sched-dur-weekend-3"></span>
-                        <input type="time" class="form-control form-control-sm" id="sched-weekend-3" value="00:00">
-                      </div>
-                      <div class="sched-bar mt-2" id="sched-bar-weekend"></div>
-                    </div>
-                  </div>
-                </div>
+        <p class="disclaimer">Odak guides you to reduce your exposure to known triggers. It does not diagnose or treat any disease.</p>
+      </section>
 
-                <h6 class="fw-semibold mt-4 mb-2">Your week</h6>
-                <div id="sched-week" class="sched-week"></div>
+      <!-- ─── Analyses ──────────────────────────────────────────────────── -->
+      <section class="page" id="page-analyses" aria-labelledby="analyses-h">
+        <header class="page-head">
+          <div class="page-titles"><h1 id="analyses-h">Analyses</h1></div>
+        </header>
 
-                <div class="d-flex flex-wrap gap-2 mt-4 align-items-center">
-                  <button id="sched-save-btn" class="btn btn-primary" disabled>
-                    <i class="bi bi-upload me-1"></i> Save to device
-                  </button>
-                  <button id="sched-read-btn" class="btn btn-outline-secondary" disabled title="Read the schedule stored on the device">
-                    <i class="bi bi-arrow-repeat me-1"></i> Read from device
-                  </button>
-                  <button id="sched-clear-btn" class="btn btn-outline-danger ms-auto" disabled title="Remove the schedule from the device">
-                    <i class="bi bi-trash me-1"></i> Remove from device
-                  </button>
-                </div>
-                <div id="sched-status" class="small text-muted mt-2"></div>
-              </div>
-            </div>
+        <div class="day-bar">
+          <div class="day-nav" id="an-nav">
+            <button type="button" class="icon-btn" id="an-prev" aria-label="Earlier"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#3A3936" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><polyline points="15 6 9 12 15 18"/></svg></button>
+            <span class="day-title" id="an-title"></span>
+            <button type="button" class="icon-btn" id="an-next" aria-label="Later"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#3A3936" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><polyline points="9 6 15 12 9 18"/></svg></button>
+            <input type="date" id="an-date" class="input-ml date-pick" aria-label="Choose a date">
+            <button type="button" class="link-btn" id="an-today">Today</button>
           </div>
+          <form class="day-nav d-none" id="an-custom">
+            <input type="date" id="an-from" class="input-ml" aria-label="From" required>
+            <span class="muted">–</span>
+            <input type="date" id="an-to" class="input-ml" aria-label="To" required>
+            <button type="submit" class="btn-ml" id="an-apply">Show</button>
+          </form>
+          <div class="segmented" role="group" aria-label="Time range" id="an-range">
+            <button type="button" data-range="day">Day</button>
+            <button type="button" data-range="3d">Last 3 days</button>
+            <button type="button" data-range="7d">Last 7 days</button>
+            <button type="button" data-range="30d">Last 30 days</button>
+            <button type="button" data-range="custom">Custom</button>
+          </div>
+        </div>
+        <div class="filter-row" id="an-quick-row">
+          <span class="muted small-text">Part of the day</span>
+          <div class="segmented" role="group" aria-label="Part of the day" id="an-quick">
+            <button type="button" data-quick="day">Whole day</button>
+            <button type="button" data-quick="wake">Wake</button>
+            <button type="button" data-quick="focus">Focus</button>
+            <button type="button" data-quick="rest">Rest</button>
+            <button type="button" data-quick="sleep">Sleep</button>
+          </div>
+        </div>
 
-          <div class="tab-pane fade" id="cli" role="tabpanel">
-            <div class="card">
-              <div class="card-header">
-                <i class="bi bi-terminal me-1"></i> Command Line Interface
+        <div id="an-body">
+          <div class="two-col" id="an-assess"></div>
+
+          <section class="panel">
+            <h2>Parts of the day</h2>
+            <div class="parts" id="an-parts"></div>
+          </section>
+
+          <section class="panel">
+            <div class="panel-row">
+              <h2 id="an-chart-title">Through the day</h2>
+              <div class="segmented" role="group" aria-label="Measurement shown in the chart" id="an-metric">
+                <button type="button" data-metric="iaq">IAQ</button>
+                <button type="button" data-metric="co2">CO₂</button>
+                <button type="button" data-metric="pm25">PM2.5</button>
+                <button type="button" data-metric="voc">TVOC</button>
+                <button type="button" data-metric="hum">Humidity</button>
+                <button type="button" data-metric="temp">Temperature</button>
+                <button type="button" data-metric="pressure">Pressure</button>
               </div>
-              <div class="card-body">
-                <div class="mb-3">
-                  <div class="d-flex justify-content-between align-items-center mb-2">
-                    <div class="small text-muted">Console Output</div>
-                    <div>
-                      <button id="export-console" class="btn btn-sm btn-outline-primary me-2">
-                        <i class="bi bi-file-earmark-arrow-down me-1"></i> Export
-                      </button>
-                      <button id="clear-console" class="btn btn-sm btn-outline-secondary">
-                        <i class="bi bi-trash me-1"></i> Clear Console
-                      </button>
-                    </div>
-                  </div>
-                  <div id="cli-output" class="cli-terminal mb-2"></div>
-                  <div class="input-group">
-                    <span class="input-group-text">$</span>
-                    <input type="text" id="cli-input" class="form-control" placeholder="Enter command...">
-                    <button class="btn btn-primary" id="cli-send"><i class="bi bi-send me-1"></i> Send</button>
-                  </div>
-                </div>
-                <div>
-                  <ul class="nav nav-tabs" id="commandTabs" role="tablist">
-                    <li class="nav-item" role="presentation">
-                      <button class="nav-link active" id="common-commands-tab" data-bs-toggle="tab" data-bs-target="#common-commands" type="button" role="tab">Common</button>
-                    </li>
-                    <li class="nav-item" role="presentation">
-                      <button class="nav-link" id="settings-commands-tab" data-bs-toggle="tab" data-bs-target="#settings-commands" type="button" role="tab">Settings</button>
-                    </li>
-                    <li class="nav-item" role="presentation">
-                      <button class="nav-link" id="calibration-commands-tab" data-bs-toggle="tab" data-bs-target="#calibration-commands" type="button" role="tab">Calibration</button>
-                    </li>
-                    <li class="nav-item" role="presentation">
-                      <button class="nav-link" id="logging-commands-tab" data-bs-toggle="tab" data-bs-target="#logging-commands" type="button" role="tab">Logging</button>
-                    </li>
-                  </ul>
-                  <div class="tab-content p-2 border border-top-0 rounded-bottom mb-3" id="commandTabsContent">
-                    <!-- Common Commands Tab -->
-                    <div class="tab-pane fade show active" id="common-commands" role="tabpanel">
-                      <div class="row g-2">
-                        <div class="col-auto">
-                          <button class="btn btn-sm cmd-btn cmd-btn-common" data-cmd="HELP" data-immediate="true">
-                            <i class="bi bi-question-circle me-1"></i> HELP
-                          </button>
-                        </div>
-                        <div class="col-auto">
-                          <button class="btn btn-sm cmd-btn cmd-btn-common" data-cmd="GET_SETTINGS" data-immediate="true">
-                            <i class="bi bi-gear me-1"></i> GET_SETTINGS
-                          </button>
-                        </div>
-                        <div class="col-auto">
-                          <button class="btn btn-sm cmd-btn cmd-btn-common" data-cmd="PRINT_VERSION" data-immediate="true">
-                            <i class="bi bi-tag me-1"></i> PRINT_VERSION
-                          </button>
-                        </div>
-                        <div class="col-auto">
-                          <button class="btn btn-sm cmd-btn cmd-btn-common" data-cmd="GET_TIME" data-immediate="true">
-                            <i class="bi bi-clock me-1"></i> GET_TIME
-                          </button>
-                        </div>
-                        <div class="col-auto">
-                          <button class="btn btn-sm cmd-btn cmd-btn-common" data-cmd="DATA_STATUS" data-immediate="true">
-                            <i class="bi bi-database me-1"></i> DATA_STATUS
-                          </button>
-                        </div>
-                        <div class="col-auto">
-                          <button class="btn btn-sm cmd-btn cmd-btn-common" data-cmd="SYS_RST" data-immediate="true">
-                            <i class="bi bi-arrow-clockwise me-1"></i> SYS_RST
-                          </button>
-                        </div>
-                        <div class="col-auto">
-                          <button class="btn btn-sm cmd-btn cmd-btn-common" data-cmd="EXIT" data-immediate="true">
-                            <i class="bi bi-box-arrow-right me-1"></i> EXIT
-                          </button>
-                        </div>
-                        <div class="col-auto">
-                          <button class="btn btn-sm cmd-btn cmd-btn-common" data-cmd="CAL_PRINT" data-immediate="true">
-                            <i class="bi bi-printer me-1"></i> CAL_PRINT
-                          </button>
-                        </div>
-                        <div class="col-auto">
-                          <button class="btn btn-sm cmd-btn cmd-btn-common" data-cmd="CAL_RESET" data-immediate="true">
-                            <i class="bi bi-arrow-counterclockwise me-1"></i> CAL_RESET
-                          </button>
-                        </div>
-                        <div class="col-auto">
-                          <button class="btn btn-sm cmd-btn cmd-btn-common" data-cmd="POINT_RESET" data-immediate="true">
-                            <i class="bi bi-eraser me-1"></i> POINT_RESET
-                          </button>
-                        </div>
-                      </div>
-                    </div>
+            </div>
+            <figure class="an-figure">
+              <div class="chart-box tall"><canvas id="an-chart" role="img" aria-label="Day chart"></canvas></div>
+              <figcaption class="muted small-text"><span id="an-caption"></span> <button type="button" class="link-btn small-text" id="an-limits">Limits and sources</button></figcaption>
+            </figure>
+          </section>
 
-                    <!-- Settings Commands Tab -->
-                    <div class="tab-pane fade" id="settings-commands" role="tabpanel">
-                      <div class="row g-2">
-                        <div class="col-auto">
-                          <button class="btn btn-sm cmd-btn cmd-btn-settings" data-cmd="SET_LANG" title="0=TR, 1=EN">
-                            <i class="bi bi-translate me-1"></i> Language
-                          </button>
-                        </div>
-                        <div class="col-auto">
-                          <button class="btn btn-sm cmd-btn cmd-btn-settings" data-cmd="SET_FREQ" title="0=3 min, 1=5 min, 2=10 min">
-                            <i class="bi bi-clock-history me-1"></i> Frequency
-                          </button>
-                        </div>
-                        <div class="col-auto">
-                          <button class="btn btn-sm cmd-btn cmd-btn-settings" data-cmd="SET_TYPE" title="0=Celsius/Meter, 1=Fahrenheit/Feet">
-                            <i class="bi bi-ui-radios me-1"></i> Type
-                          </button>
-                        </div>
-                        <div class="col-auto">
-                          <button class="btn btn-sm cmd-btn cmd-btn-settings" data-cmd="SET_BUZZER" title="0=ON, 1=OFF">
-                            <i class="bi bi-bell me-1"></i> Buzzer
-                          </button>
-                        </div>
-                        <div class="col-auto">
-                          <button class="btn btn-sm cmd-btn cmd-btn-settings" data-cmd="SET_INSTALL" title="0=REQUESTED, 1=NOT REQUESTED">
-                            <i class="bi bi-tools me-1"></i> Install
-                          </button>
-                        </div>
-                        <div class="col-auto">
-                          <button class="btn btn-sm cmd-btn cmd-btn-settings" data-cmd="SET_STARTUP" title="0=OFF, 1=ON">
-                            <i class="bi bi-power me-1"></i> Startup
-                          </button>
-                        </div>
-                      </div>
-                    </div>
+          <section class="panel">
+            <div class="panel-row">
+              <h2>Air Coach</h2>
+              <span class="muted small-text" id="an-coach-count"></span>
+            </div>
+            <div class="coach-stats" id="an-coach-stats"></div>
+            <div class="coach-actions" id="an-coach-actions"></div>
+            <div class="rows" id="an-coach"></div>
+          </section>
+        </div>
 
-                    <!-- Calibration Commands Tab -->
-                    <div class="tab-pane fade" id="calibration-commands" role="tabpanel">
-                      <div class="row g-2">
-                        <div class="col-auto">
-                          <button class="btn btn-sm cmd-btn cmd-btn-calibration" data-cmd="CAL_CO2_OFFSET">
-                            <i class="bi bi-sliders me-1"></i> CO2 Offset
-                          </button>
-                        </div>
-                        <div class="col-auto">
-                          <button class="btn btn-sm cmd-btn cmd-btn-calibration" data-cmd="CAL_CO2_MULT">
-                            <i class="bi bi-sliders me-1"></i> CO2 Mult
-                          </button>
-                        </div>
-                        <div class="col-auto">
-                          <button class="btn btn-sm cmd-btn cmd-btn-calibration" data-cmd="CAL_PM1_OFFSET">
-                            <i class="bi bi-sliders me-1"></i> PM1 Offset
-                          </button>
-                        </div>
-                        <div class="col-auto">
-                          <button class="btn btn-sm cmd-btn cmd-btn-calibration" data-cmd="CAL_PM1_MULT">
-                            <i class="bi bi-sliders me-1"></i> PM1 Mult
-                          </button>
-                        </div>
-                        <div class="col-auto">
-                          <button class="btn btn-sm cmd-btn cmd-btn-calibration" data-cmd="CAL_PM25_OFFSET">
-                            <i class="bi bi-sliders me-1"></i> PM2.5 Offset
-                          </button>
-                        </div>
-                        <div class="col-auto">
-                          <button class="btn btn-sm cmd-btn cmd-btn-calibration" data-cmd="CAL_PM25_MULT">
-                            <i class="bi bi-sliders me-1"></i> PM2.5 Mult
-                          </button>
-                        </div>
-                        <div class="col-auto">
-                          <button class="btn btn-sm cmd-btn cmd-btn-calibration" data-cmd="CAL_PM10_OFFSET">
-                            <i class="bi bi-sliders me-1"></i> PM10 Offset
-                          </button>
-                        </div>
-                        <div class="col-auto">
-                          <button class="btn btn-sm cmd-btn cmd-btn-calibration" data-cmd="CAL_PM10_MULT">
-                            <i class="bi bi-sliders me-1"></i> PM10 Mult
-                          </button>
-                        </div>
-                        <div class="col-auto">
-                          <button class="btn btn-sm cmd-btn cmd-btn-calibration" data-cmd="CAL_VOC_OFFSET">
-                            <i class="bi bi-sliders me-1"></i> VOC Offset
-                          </button>
-                        </div>
-                        <div class="col-auto">
-                          <button class="btn btn-sm cmd-btn cmd-btn-calibration" data-cmd="CAL_VOC_MULT">
-                            <i class="bi bi-sliders me-1"></i> VOC Mult
-                          </button>
-                        </div>
-                        <div class="col-auto">
-                          <button class="btn btn-sm cmd-btn cmd-btn-calibration" data-cmd="CAL_TEMP_OFFSET">
-                            <i class="bi bi-thermometer me-1"></i> Temp Offset
-                          </button>
-                        </div>
-                        <div class="col-auto">
-                          <button class="btn btn-sm cmd-btn cmd-btn-calibration" data-cmd="CAL_TEMP_MULT">
-                            <i class="bi bi-thermometer me-1"></i> Temp Mult
-                          </button>
-                        </div>
-                        <div class="col-auto">
-                          <button class="btn btn-sm cmd-btn cmd-btn-calibration" data-cmd="CAL_HUM_OFFSET">
-                            <i class="bi bi-droplet me-1"></i> Hum Offset
-                          </button>
-                        </div>
-                        <div class="col-auto">
-                          <button class="btn btn-sm cmd-btn cmd-btn-calibration" data-cmd="CAL_HUM_MULT">
-                            <i class="bi bi-droplet me-1"></i> Hum Mult
-                          </button>
-                        </div>
-                        <div class="col-auto">
-                          <button class="btn btn-sm cmd-btn cmd-btn-calibration" data-cmd="CAL_BATT_OFFSET">
-                            <i class="bi bi-battery me-1"></i> Batt Offset
-                          </button>
-                        </div>
-                        <div class="col-auto">
-                          <button class="btn btn-sm cmd-btn cmd-btn-calibration" data-cmd="CAL_BATT_MULT">
-                            <i class="bi bi-battery me-1"></i> Batt Mult
-                          </button>
-                        </div>
-                      </div>
-                    </div>
+        <section class="panel offline d-none" id="an-empty">
+          <h2>No measurements for this day</h2>
+          <p class="body-text" id="an-empty-text"></p>
+        </section>
 
-                    <!-- Logging Commands Tab -->
-                    <div class="tab-pane fade" id="logging-commands" role="tabpanel">
-                      <div class="row g-2">
-                        <div class="col-auto">
-                          <button class="btn btn-sm cmd-btn cmd-btn-logging" data-cmd="LOG_TRACE" data-immediate="true">
-                            <i class="bi bi-list-ol me-1"></i> TRACE
-                          </button>
-                        </div>
-                        <div class="col-auto">
-                          <button class="btn btn-sm cmd-btn cmd-btn-logging" data-cmd="LOG_DEBUG" data-immediate="true">
-                            <i class="bi bi-bug me-1"></i> DEBUG
-                          </button>
-                        </div>
-                        <div class="col-auto">
-                          <button class="btn btn-sm cmd-btn cmd-btn-logging" data-cmd="LOG_INFO" data-immediate="true">
-                            <i class="bi bi-info-circle me-1"></i> INFO
-                          </button>
-                        </div>
-                        <div class="col-auto">
-                          <button class="btn btn-sm cmd-btn cmd-btn-logging" data-cmd="LOG_WARN" data-immediate="true">
-                            <i class="bi bi-exclamation-triangle me-1"></i> WARN
-                          </button>
-                        </div>
-                        <div class="col-auto">
-                          <button class="btn btn-sm cmd-btn cmd-btn-logging" data-cmd="LOG_ERROR" data-immediate="true">
-                            <i class="bi bi-exclamation-circle me-1"></i> ERROR
-                          </button>
-                        </div>
-                        <div class="col-auto">
-                          <button class="btn btn-sm cmd-btn cmd-btn-logging" data-cmd="LOG_FATAL" data-immediate="true">
-                            <i class="bi bi-x-octagon me-1"></i> FATAL
-                          </button>
-                        </div>
-                        <div class="col-auto">
-                          <button class="btn btn-sm cmd-btn cmd-btn-logging" data-cmd="LOG_OFF" data-immediate="true">
-                            <i class="bi bi-toggle-off me-1"></i> OFF
-                          </button>
-                        </div>
-                        <div class="col-auto">
-                          <button class="btn btn-sm cmd-btn cmd-btn-logging" data-cmd="LOG_ON" data-immediate="true">
-                            <i class="bi bi-toggle-on me-1"></i> ON
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
+        <p class="muted small-text" id="an-footer"></p>
+      </section>
+
+      <!-- ─── My Plan ───────────────────────────────────────────────────── -->
+      <section class="page" id="page-plan" aria-labelledby="plan-h">
+        <header class="page-head">
+          <div class="page-titles narrow">
+            <h1 id="plan-h">My Plan</h1>
+            <span class="page-sub">Odak splits the day by this plan and rates the air of each part separately; allergy and fatigue triggers are always watched. Analyses uses the same plan.</span>
+          </div>
+          <div class="head-actions">
+            <button type="button" class="btn-ml primary" id="plan-save" disabled>Save to Odak</button>
+          </div>
+        </header>
+        <div class="status-line" id="sched-status"></div>
+
+        <section class="panel">
+          <h2>Day plan</h2>
+          <div class="two-col">
+            <div class="schedule-profile" data-profile="weekday">
+              <div class="sp-head"><span class="sp-title">Weekdays <span class="muted">Mon – Fri</span></span></div>
+              <div class="schedule-row"><span class="phase-dot" style="background:#E0A93B"></span><label for="sched-weekday-0">Wake</label><span class="sched-duration" id="sched-dur-weekday-0"></span><input type="time" class="input-ml" id="sched-weekday-0" value="07:00"></div>
+              <div class="schedule-row"><span class="phase-dot" style="background:#4F7FC4"></span><label for="sched-weekday-1">Focus</label><span class="sched-duration" id="sched-dur-weekday-1"></span><input type="time" class="input-ml" id="sched-weekday-1" value="09:00"></div>
+              <div class="schedule-row"><span class="phase-dot" style="background:#3E8E5E"></span><label for="sched-weekday-2">Rest</label><span class="sched-duration" id="sched-dur-weekday-2"></span><input type="time" class="input-ml" id="sched-weekday-2" value="18:00"></div>
+              <div class="schedule-row"><span class="phase-dot" style="background:#6B5AA6"></span><label for="sched-weekday-3">Sleep</label><span class="sched-duration" id="sched-dur-weekday-3"></span><input type="time" class="input-ml" id="sched-weekday-3" value="23:00"></div>
+              <div class="sched-bar" id="sched-bar-weekday"></div>
+            </div>
+            <div class="schedule-profile" data-profile="weekend">
+              <div class="sp-head"><span class="sp-title">Weekend <span class="muted">Sat – Sun</span></span><button type="button" class="link-btn" id="sched-copy-btn">Same as weekdays</button></div>
+              <div class="schedule-row"><span class="phase-dot" style="background:#E0A93B"></span><label for="sched-weekend-0">Wake</label><span class="sched-duration" id="sched-dur-weekend-0"></span><input type="time" class="input-ml" id="sched-weekend-0" value="09:00"></div>
+              <div class="schedule-row"><span class="phase-dot" style="background:#4F7FC4"></span><label for="sched-weekend-1">Focus</label><span class="sched-duration" id="sched-dur-weekend-1"></span><input type="time" class="input-ml" id="sched-weekend-1" value="11:00"></div>
+              <div class="schedule-row"><span class="phase-dot" style="background:#3E8E5E"></span><label for="sched-weekend-2">Rest</label><span class="sched-duration" id="sched-dur-weekend-2"></span><input type="time" class="input-ml" id="sched-weekend-2" value="19:00"></div>
+              <div class="schedule-row"><span class="phase-dot" style="background:#6B5AA6"></span><label for="sched-weekend-3">Sleep</label><span class="sched-duration" id="sched-dur-weekend-3"></span><input type="time" class="input-ml" id="sched-weekend-3" value="00:00"></div>
+              <div class="sched-bar" id="sched-bar-weekend"></div>
             </div>
           </div>
+          <span class="muted small-text">Each part starts at its time and lasts until the next one; sleep can run past midnight.</span>
+        </section>
 
-          <!-- Firmware Update Tab -->
-          <div class="tab-pane fade" id="firmware" role="tabpanel">
-            <div class="card">
-              <div class="card-header d-flex align-items-center">
-                <span><i class="bi bi-arrow-up-circle me-1"></i> Firmware</span>
-                <button id="fw-check" class="btn btn-sm btn-outline-secondary ms-auto">
-                  <i class="bi bi-arrow-repeat me-1"></i> Check for updates
-                </button>
-              </div>
-              <div class="card-body">
-                <!-- What is on the device and what is available -->
-                <div class="fw-summary">
-                  <div class="fw-cell">
-                    <div class="fw-label">Your Odak</div>
-                    <div class="fw-value" id="fw-board">Not connected</div>
-                    <div class="fw-sub" id="fw-installed">Connect Odak to check its firmware</div>
-                  </div>
-                  <div class="fw-cell">
-                    <div class="fw-label">Latest firmware</div>
-                    <div class="fw-value" id="fw-latest">—</div>
-                    <div class="fw-sub" id="fw-latest-date"></div>
-                  </div>
-                  <div class="fw-cell fw-state" id="fw-state">
-                    <i class="bi bi-hourglass"></i>
-                    <span id="fw-state-text">Waiting for the device</span>
-                  </div>
-                </div>
-                <div id="fw-notes" class="fw-notes d-none"></div>
+      </section>
 
-                <!-- When the board can't be read from the device -->
-                <div id="fw-unknown" class="fw-unknown d-none">
-                  <h6 class="fw-semibold mb-2"><i class="bi bi-question-circle me-1"></i> Which Odak do you have?</h6>
-                  <p class="small mb-2" id="fw-unknown-why">The app could not read the firmware version from your Odak.</p>
-                  <ol class="small mb-3">
-                    <li data-i18n-html>Press and hold the <b>right-side button</b> on Odak for <b>5 seconds</b>, then let go. Odak restarts.</li>
-                    <li data-i18n-html>After you finish setup, watch the start-up screen: the version is in the <b>top-right corner</b>, for example <span class="fw-code">v2.9</span>.</li>
-                    <li data-i18n-html>Choose the board that matches the first number:</li>
-                  </ol>
-                  <div class="d-flex flex-wrap gap-2 align-items-center">
-                    <select id="fw-board-select" class="form-select" style="max-width: 22rem;">
-                      <option value="">Choose your board…</option>
-                      <option value="v1">v1.x — original board</option>
-                      <option value="v2">v2.x — new board</option>
-                    </select>
-                    <span class="small text-muted" id="fw-board-hint"></span>
-                  </div>
-                </div>
+      <!-- ─── Archive ───────────────────────────────────────────────────── -->
+      <section class="page" id="page-archive" aria-labelledby="archive-h">
+        <header class="page-head">
+          <div class="page-titles narrow">
+            <h1 id="archive-h">Archive</h1>
+            <span class="page-sub" id="ar-intro"></span>
+          </div>
+          <div class="head-actions">
+            <button type="button" class="btn-ml primary" id="ar-sync">Sync now</button>
+          </div>
+        </header>
+        <div class="status-line" id="ar-status"></div>
 
-                <div class="d-flex flex-wrap gap-2 align-items-center mt-3">
-                  <button id="fw-install" class="btn btn-primary" disabled>
-                    <i class="bi bi-download me-1"></i> <span id="fw-install-text">Install update</span>
-                  </button>
-                  <span class="small text-muted" id="fw-install-note"></span>
-                </div>
+        <div class="two-col ar-top">
+          <section class="panel">
+            <h2>Location</h2>
+            <div class="path-box" id="ar-path"></div>
+            <div class="facts" id="ar-facts"></div>
+            <div class="btn-row">
+              <button type="button" class="btn-ml small" id="ar-change">Change…</button>
+              <button type="button" class="btn-ml small" id="ar-reveal">Show in Finder</button>
+            </div>
+          </section>
 
-                <div class="progress mt-3 d-none" id="update-progress-container">
-                  <div class="progress-bar progress-bar-striped progress-bar-animated" id="update-progress" role="progressbar" style="width: 0%"></div>
-                </div>
-                <div id="update-status" class="mt-3"></div>
+          <section class="panel">
+            <div class="panel-row">
+              <h2>Integrity</h2>
+              <span class="pill" id="ar-integrity-badge"></span>
+            </div>
+            <dl class="kv" id="ar-integrity"></dl>
+            <p class="muted small-text">The app keeps a fingerprint of each device's records and checks the archive file against it, so accidental damage shows up here.</p>
+            <button type="button" class="btn-ml small self-start" id="ar-verify">Check now</button>
+          </section>
+        </div>
 
-                <script>
-                  // macOS asks for Full Disk Access before the app can write to the RPI-RP2 drive
-                  // (not the App Store build: there the user picks the drive during the update)
-                  const isMasBuild = !!(window.odakPlatform && window.odakPlatform.mas);
-                  if (isMasBuild) {
-                    document.write(`
-                      <div class="alert alert-info d-flex align-items-center mt-3 mb-0">
-                        <i class="bi bi-info-circle-fill me-2"></i>
-                        <div data-i18n-html>During the update the app asks you to choose the <b>RPI-RP2</b> drive. Select it and click <b>Install Firmware</b>.</div>
-                      </div>
-                    `);
-                  } else if (navigator.userAgent.includes('Macintosh') || navigator.platform === 'MacIntel') {
-                    document.write(`
-                      <div class="alert alert-warning d-flex align-items-center mt-3 mb-0">
-                        <i class="bi bi-exclamation-triangle-fill me-2"></i>
-                        <div data-i18n-html>
-                          <strong>macOS Full Disk Access Required (if not given):</strong><br>
-                          To update firmware, you must grant Full Disk Access to this app.<br>
-                          <ol class="mb-0 mt-1">
-                            <li>Open <b>System Settings &gt; Privacy &amp; Security &gt; Full Disk Access</b></li>
-                            <li>Add and enable this app</li>
-                            <li>Restart the app</li>
-                          </ol>
-                        </div>
-                      </div>
-                    `);
-                  }
-                </script>
+        <section class="panel">
+          <div class="panel-row">
+            <h2>Odak's memory</h2>
+            <span class="muted" id="ar-memory-device"></span>
+          </div>
+          <div class="meter" role="img" id="ar-memory-meter"><div id="ar-memory-bar"></div></div>
+          <div class="panel-row small-gap">
+            <span id="ar-memory-left"></span>
+            <span class="strong-good" id="ar-memory-right"></span>
+          </div>
+          <p class="muted small-text">When unsynced records are two weeks away from being overwritten, Odak's screen says "Connect to computer". It keeps measuring even if you don't.</p>
+        </section>
 
-                <details class="fw-advanced mt-4">
-                  <summary>Advanced: install a firmware file</summary>
-                  <p class="small text-muted mt-2 mb-2">For test builds from Mountain Labs. Make sure the file is for your board.</p>
-                  <div class="input-group mb-2">
-                    <input type="text" id="firmware-file" class="form-control" readonly placeholder="No file selected">
-                    <button class="btn btn-outline-primary" id="select-firmware">
-                      <i class="bi bi-folder2-open me-1"></i> Browse
-                    </button>
-                  </div>
-                  <button id="update-firmware" class="btn btn-outline-primary" disabled>
-                    <i class="bi bi-upload me-1"></i> Install this file
-                  </button>
-                </details>
-              </div>
+        <section class="panel">
+          <div class="panel-row">
+            <h2>Devices in the archive</h2>
+            <span class="muted small-text">Names are kept in devices.json inside the archive and move with it</span>
+          </div>
+          <div class="table-rows" id="ar-devices"></div>
+        </section>
+
+        <section class="panel export">
+          <div class="export-form">
+            <h2>Export</h2>
+            <fieldset class="radio-list">
+              <legend class="muted">Format</legend>
+              <label><input type="radio" name="ar-format" value="csv" checked> CSV (opens in Excel and Sheets)</label>
+              <label><input type="radio" name="ar-format" value="backup"> Odak backup (.json, can be imported again)</label>
+            </fieldset>
+            <p class="body-text">Every CSV export gets a manifest.json beside it: schema version, units, columns, time range and a fingerprint of the archive. That way the file can still be read years from now, or on a home server.</p>
+            <div class="btn-row">
+              <button type="button" class="btn-ml primary" id="ar-export">Export…</button>
+              <button type="button" class="link-btn" id="ar-import">Open a backup…</button>
             </div>
           </div>
+          <pre class="manifest" id="ar-manifest"></pre>
+        </section>
+      </section>
+
+      <!-- ─── Device ────────────────────────────────────────────────────── -->
+      <section class="page" id="page-device" aria-labelledby="device-h">
+        <header class="page-head">
+          <div class="page-titles">
+            <h1 id="device-h">Device</h1>
+            <span class="page-sub" id="dev-sub"></span>
+          </div>
+        </header>
+
+        <section class="panel name-card">
+          <div class="name-field">
+            <label for="dev-name" class="h2-like">Name</label>
+            <input id="dev-name" type="text" maxlength="24" class="input-ml wide">
+            <span class="muted small-text" id="dev-name-hint"></span>
+          </div>
+          <dl class="kv compact">
+            <dt>Serial no.</dt><dd class="mono" id="dev-serial">—</dd>
+            <dt>Board</dt><dd id="dev-board">—</dd>
+            <dt>Battery</dt><dd id="info-battery-v">—</dd>
+          </dl>
+        </section>
+
+        <div class="two-col">
+          <section class="panel">
+            <div class="panel-row">
+              <h2>Firmware</h2>
+              <span class="pill" id="fw-badge"></span>
+            </div>
+            <div class="fw-summary">
+              <div><span class="stat-label">Your Odak</span><span class="fw-value" id="fw-board">Not connected</span><span class="muted small-text" id="fw-installed">Connect Odak to check its firmware</span></div>
+              <div><span class="stat-label">Latest</span><span class="fw-value" id="fw-latest">—</span><span class="muted small-text" id="fw-latest-date"></span></div>
+            </div>
+            <div class="fw-state" id="fw-state"><i class="bi bi-hourglass"></i><span id="fw-state-text">Waiting for the device</span></div>
+            <div id="fw-notes" class="fw-notes d-none"></div>
+            <span class="muted small-text">Before updating, the app copies unsynced measurements to the archive, so no record is lost.</span>
+
+            <!-- When the board can't be read from the device -->
+            <div id="fw-unknown" class="fw-unknown d-none">
+              <h6 class="fw-semibold mb-2">Which Odak do you have?</h6>
+              <p class="small mb-2" id="fw-unknown-why">The app could not read the firmware version from your Odak.</p>
+              <ol class="small mb-3">
+                <li data-i18n-html>Press and hold the <b>right-side button</b> on Odak for <b>5 seconds</b>, then let go. Odak restarts.</li>
+                <li data-i18n-html>After you finish setup, watch the start-up screen: the version is in the <b>top-right corner</b>, for example <span class="fw-code">v2.9</span>.</li>
+                <li data-i18n-html>Choose the board that matches the first number:</li>
+              </ol>
+              <div class="d-flex flex-wrap gap-2 align-items-center">
+                <select id="fw-board-select" class="select-ml">
+                  <option value="">Choose your board…</option>
+                  <option value="v1">v1.x</option>
+                  <option value="v2">v2.x</option>
+                </select>
+                <span class="small text-muted" id="fw-board-hint"></span>
+              </div>
+            </div>
+
+            <div class="btn-row">
+              <button type="button" id="fw-install" class="btn-ml primary small" disabled><span id="fw-install-text">Install update</span></button>
+              <button type="button" class="btn-ml small" id="fw-check">Check for updates</button>
+              <span class="muted small-text" id="fw-install-note"></span>
+            </div>
+            <div class="progress-ml d-none" id="update-progress-container"><div id="update-progress"></div></div>
+            <div id="update-status"></div>
+            <div id="fw-platform-note"></div>
+          </section>
+
+          <section class="panel">
+            <h2>Clock</h2>
+            <span class="body-text" id="clock-device">Odak is not connected</span>
+            <span class="muted small-text"><span id="clock-now"></span> · <span id="clock-tz"></span></span>
+            <label class="check-row"><input type="checkbox" id="auto-time-toggle" checked> Set the clock automatically when Odak connects</label>
+            <span class="muted small-text">Even if the clock drifts, records land in the right place in the archive by their sequence number (seq).</span>
+            <div class="btn-row">
+              <button type="button" class="btn-ml small" id="set-time-btn" disabled>Set the clock now</button>
+              <span class="small-text" id="clock-status"></span>
+            </div>
+          </section>
+        </div>
+
+        <section class="panel settings-card">
+          <h2>Settings</h2>
+          <div class="setting-row"><label for="set-freq">Measurement interval</label>
+            <select id="set-freq" class="select-ml" data-cmd="SET_FREQ" disabled>
+              <option value="0">3 minutes</option><option value="1">5 minutes</option><option value="2">10 minutes</option>
+            </select></div>
+          <div class="setting-row"><label for="set-type">Units</label>
+            <select id="set-type" class="select-ml" data-cmd="SET_TYPE" disabled>
+              <option value="0">°C and metres</option><option value="1">°F and feet</option>
+            </select></div>
+          <div class="setting-row"><label for="set-lang">Screen language</label>
+            <select id="set-lang" class="select-ml" data-cmd="SET_LANG" disabled>
+              <option value="0">Türkçe</option><option value="1">English</option>
+            </select></div>
+          <div class="setting-row"><label for="set-buzzer">Sound alerts</label>
+            <select id="set-buzzer" class="select-ml" data-cmd="SET_BUZZER" disabled>
+              <option value="0">On</option><option value="1">Off</option>
+            </select></div>
+          <span class="muted small-text" id="set-status">Changes are written to Odak right away.</span>
+        </section>
+
+        <section class="panel advanced">
+          <details class="adv">
+            <summary><span><b>Calibration</b><small>Offset and multiplier per sensor</small></span><i class="bi bi-chevron-right"></i></summary>
+            <div class="adv-body">
+              <p class="muted small-text">Click a value to put the command in the command line, then type the number and press Enter. CAL_PRINT shows the current values.</p>
+              <div class="cmd-grid">
+                <button class="cmd-btn" data-cmd="CAL_PRINT" data-immediate="true">CAL_PRINT</button>
+                <button class="cmd-btn" data-cmd="CAL_CO2_OFFSET">CO2 Offset</button>
+                <button class="cmd-btn" data-cmd="CAL_CO2_MULT">CO2 Mult</button>
+                <button class="cmd-btn" data-cmd="CAL_PM1_OFFSET">PM1 Offset</button>
+                <button class="cmd-btn" data-cmd="CAL_PM1_MULT">PM1 Mult</button>
+                <button class="cmd-btn" data-cmd="CAL_PM25_OFFSET">PM2.5 Offset</button>
+                <button class="cmd-btn" data-cmd="CAL_PM25_MULT">PM2.5 Mult</button>
+                <button class="cmd-btn" data-cmd="CAL_PM10_OFFSET">PM10 Offset</button>
+                <button class="cmd-btn" data-cmd="CAL_PM10_MULT">PM10 Mult</button>
+                <button class="cmd-btn" data-cmd="CAL_VOC_OFFSET">VOC Offset</button>
+                <button class="cmd-btn" data-cmd="CAL_VOC_MULT">VOC Mult</button>
+                <button class="cmd-btn" data-cmd="CAL_TEMP_OFFSET">Temp Offset</button>
+                <button class="cmd-btn" data-cmd="CAL_TEMP_MULT">Temp Mult</button>
+                <button class="cmd-btn" data-cmd="CAL_HUM_OFFSET">Hum Offset</button>
+                <button class="cmd-btn" data-cmd="CAL_HUM_MULT">Hum Mult</button>
+                <button class="cmd-btn" data-cmd="CAL_BATT_OFFSET">Batt Offset</button>
+                <button class="cmd-btn" data-cmd="CAL_BATT_MULT">Batt Mult</button>
+                <button class="cmd-btn" data-cmd="CAL_RESET" data-immediate="true">CAL_RESET</button>
+              </div>
+            </div>
+          </details>
+          <details class="adv" id="adv-cli">
+            <summary><span><b>Command line</b><small>$HELP, $CAL_PRINT, $DATA_DUMP and other commands</small></span><i class="bi bi-chevron-right"></i></summary>
+            <div class="adv-body">
+              <div id="cli-output" class="cli-terminal"></div>
+              <div class="cli-input-row">
+                <input type="text" id="cli-input" class="input-ml mono grow" placeholder="Enter command...">
+                <button type="button" class="btn-ml primary small" id="cli-send">Send</button>
+              </div>
+              <div class="cmd-grid">
+                <button class="cmd-btn" data-cmd="HELP" data-immediate="true">HELP</button>
+                <button class="cmd-btn" data-cmd="GET_SETTINGS" data-immediate="true">GET_SETTINGS</button>
+                <button class="cmd-btn" data-cmd="PRINT_VERSION" data-immediate="true">PRINT_VERSION</button>
+                <button class="cmd-btn" data-cmd="GET_TIME" data-immediate="true">GET_TIME</button>
+                <button class="cmd-btn" data-cmd="DATA_STATUS" data-immediate="true">DATA_STATUS</button>
+                <button class="cmd-btn" data-cmd="SYS_RST" data-immediate="true">SYS_RST</button>
+                <button class="cmd-btn" data-cmd="EXIT" data-immediate="true">EXIT</button>
+                <button class="cmd-btn" data-cmd="POINT_RESET" data-immediate="true">POINT_RESET</button>
+                <button class="cmd-btn" data-cmd="SET_INSTALL" title="0=REQUESTED, 1=NOT REQUESTED">Install</button>
+                <button class="cmd-btn" data-cmd="SET_STARTUP" title="0=OFF, 1=ON">Startup</button>
+                <button class="cmd-btn" data-cmd="LOG_TRACE" data-immediate="true">LOG_TRACE</button>
+                <button class="cmd-btn" data-cmd="LOG_DEBUG" data-immediate="true">LOG_DEBUG</button>
+                <button class="cmd-btn" data-cmd="LOG_INFO" data-immediate="true">LOG_INFO</button>
+                <button class="cmd-btn" data-cmd="LOG_WARN" data-immediate="true">LOG_WARN</button>
+                <button class="cmd-btn" data-cmd="LOG_ERROR" data-immediate="true">LOG_ERROR</button>
+                <button class="cmd-btn" data-cmd="LOG_OFF" data-immediate="true">LOG_OFF</button>
+                <button class="cmd-btn" data-cmd="LOG_ON" data-immediate="true">LOG_ON</button>
+              </div>
+              <div class="btn-row">
+                <button type="button" class="btn-ml small" id="export-console">Export</button>
+                <button type="button" class="btn-ml small" id="clear-console">Clear</button>
+              </div>
+            </div>
+          </details>
+          <details class="adv">
+            <summary><span><b>Connection port</b><small>Found automatically; pick the port yourself if you need to</small></span><i class="bi bi-chevron-right"></i></summary>
+            <div class="adv-body">
+              <div class="port-row">
+                <select id="port-select" class="select-ml grow"></select>
+                <button type="button" class="btn-ml small" id="refresh-ports" title="Refresh Ports"><i class="bi bi-arrow-clockwise"></i></button>
+                <button type="button" class="btn-ml primary small" id="connect-btn">Connect</button>
+                <button type="button" class="btn-ml small" id="disconnect-btn" disabled>Disconnect</button>
+              </div>
+              <div id="connection-status" class="small-text"></div>
+              <dl class="kv compact"><dt>Firmware</dt><dd id="info-firmware">--</dd></dl>
+            </div>
+          </details>
+          <details class="adv">
+            <summary><span><b>Live data log</b><small>Write every line Odak sends to a file</small></span><i class="bi bi-chevron-right"></i></summary>
+            <div class="adv-body">
+              <label class="check-row"><input type="checkbox" id="logging-toggle"> Record live data to a file</label>
+              <div class="btn-row"><button type="button" class="btn-ml small" id="select-log-file">Select Log File</button></div>
+              <div id="log-file-path" class="muted small-text mono"></div>
+              <div id="log-count" class="muted small-text"></div>
+            </div>
+          </details>
+          <details class="adv">
+            <summary><span><b>Install a firmware file</b><small>For test builds from Mountain Labs. Make sure the file is for your board.</small></span><i class="bi bi-chevron-right"></i></summary>
+            <div class="adv-body">
+              <div class="port-row">
+                <input type="text" id="firmware-file" class="input-ml grow" readonly placeholder="No file selected">
+                <button type="button" class="btn-ml small" id="select-firmware">Browse</button>
+                <button type="button" class="btn-ml small" id="update-firmware" disabled>Install this file</button>
+              </div>
+            </div>
+          </details>
+        </section>
+        <p class="muted small-text">The advanced sections are for support and testing; you won't need them day to day.</p>
+      </section>
+    </main>
+  </div>
+
+  <!-- ─── First start: language and the archive folder ─────────────────── -->
+  <div id="setup" class="setup d-none" role="dialog" aria-modal="true" aria-labelledby="setup-h">
+    <form class="setup-card" id="setup-form">
+      <div class="setup-top">
+        <div class="setup-logo"><svg width="26" height="26" viewBox="0 0 40 40" fill="none" stroke="#FFFFFF" stroke-width="2.2" aria-hidden="true"><path d="M12 4 L20 17 L28 4"/><path d="M20 17 L5 36 H35 Z"/><path d="M16 36 V28 H24 V36"/></svg></div>
+        <div class="segmented" role="group" aria-label="App language" id="setup-langs">
+          <button type="button" data-lang="tr">Türkçe</button>
+          <button type="button" data-lang="en">English</button>
+          <button type="button" data-lang="de">Deutsch</button>
+          <button type="button" data-lang="ja">日本語</button>
+        </div>
+      </div>
+      <div class="setup-text">
+        <h1 id="setup-h">Where should your archive live?</h1>
+        <p>Odak only keeps the last 6 months. So nothing older is lost, the app copies the measurements to a folder you choose. The data does not go to Mountain Labs servers.</p>
+      </div>
+      <fieldset class="setup-options" id="setup-options">
+        <legend class="visually-hidden">Archive location</legend>
+        <label class="setup-option"><input type="radio" name="setup-loc" value="suggested" checked>
+          <span><b id="setup-suggested-title"></b><small id="setup-suggested-body"></small></span></label>
+        <label class="setup-option"><input type="radio" name="setup-loc" value="other">
+          <span><b>Another folder…</b><small id="setup-other-body"></small></span></label>
+      </fieldset>
+      <label class="check-row setup-tray d-none" id="setup-tray-row"><input type="checkbox" id="setup-tray" checked>
+        <span><span>Keep running in the notification area when the window is closed</span><small>While Odak is plugged in, the archive syncs in the background.</small></span></label>
+      <div class="setup-name">
+        <label for="setup-name">Your name <span class="muted">(optional)</span></label>
+        <input type="text" id="setup-name" class="input-ml" maxlength="40" placeholder="Your name">
+      </div>
+      <p class="setup-note" id="setup-note"></p>
+      <div class="setup-error d-none" id="setup-error" role="alert"></div>
+      <div class="setup-actions">
+        <button type="button" class="link-btn" id="setup-skip">Skip for now</button>
+        <button type="submit" class="btn-ml primary big" id="setup-continue">Continue</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- Limits and sources: leaf limits per measurement, why, and the standards behind them (modules/limits.js) -->
+  <div class="modal fade" id="limits-modal" tabindex="-1" aria-labelledby="limits-title" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+      <div class="modal-content ml-modal">
+        <div class="modal-header border-0">
+          <div>
+            <h5 class="modal-title" id="limits-title">Limits and sources</h5>
+            <span class="muted small-text">Odak's screen, this app and the Air Coach use the same limits.</span>
+          </div>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body">
+          <div class="segmented limits-tabs" role="group" aria-label="Measurement" id="limits-tabs"></div>
+          <div id="limits-body" class="limits-body"></div>
         </div>
       </div>
     </div>
   </div>
 
-  <!-- Asks for a name: the user's on first start, a new device's when it connects -->
+  <!-- Settings (sidebar on every platform; macOS also: Mountain Labs › Settings…) -->
+  <div class="modal fade" id="settings-modal" tabindex="-1" aria-labelledby="settings-title" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+      <div class="modal-content ml-modal">
+        <div class="modal-header border-0">
+          <h5 class="modal-title" id="settings-title">Settings</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body">
+          <div class="setting-row"><label for="lang-select">Language</label>
+            <select id="lang-select" class="select-ml" aria-label="Language">
+              <option value="en">English</option>
+              <option value="tr">Türkçe</option>
+              <option value="de">Deutsch</option>
+              <option value="ja">日本語</option>
+            </select></div>
+          <div class="setting-row"><label for="settings-name">Your name</label>
+            <input type="text" id="settings-name" class="input-ml" maxlength="40" placeholder="Your name"></div>
+          <div class="setting-row"><span>Archive</span>
+            <button type="button" class="link-btn" id="settings-archive">Change in Archive</button></div>
+          <div class="setting-row win-only"><label for="settings-tray">Keep running in the notification area when the window is closed</label>
+            <input type="checkbox" id="settings-tray" class="form-check-input"></div>
+          <div class="setting-row win-only" id="settings-login-row"><label for="settings-login">Start with Windows</label>
+            <input type="checkbox" id="settings-login" class="form-check-input"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Asks for a name: a new device's when it connects for the first time -->
   <div class="modal fade" id="name-modal" tabindex="-1" aria-labelledby="name-modal-title" aria-hidden="true" data-bs-backdrop="static" data-bs-keyboard="false">
     <div class="modal-dialog modal-dialog-centered">
-      <form class="modal-content" id="name-form">
+      <form class="modal-content ml-modal" id="name-form">
         <div class="modal-body p-4">
           <h5 class="fw-semibold mb-2" id="name-modal-title"></h5>
           <p class="text-muted mb-3" id="name-modal-text"></p>
-          <input type="text" class="form-control" id="name-input" maxlength="40" aria-labelledby="name-modal-title">
+          <input type="text" class="input-ml wide" id="name-input" maxlength="24" aria-labelledby="name-modal-title">
         </div>
         <div class="modal-footer border-0 pt-0 px-4 pb-4">
-          <button type="button" class="btn btn-link text-muted" id="name-skip">Not now</button>
-          <button type="submit" class="btn btn-primary" id="name-save">Save</button>
+          <button type="button" class="link-btn" id="name-skip">Not now</button>
+          <button type="submit" class="btn-ml primary" id="name-save">Save</button>
         </div>
       </form>
     </div>
@@ -945,9 +670,9 @@
   <!-- Asked when a newer firmware is available for the connected Odak -->
   <div class="modal fade" id="fw-modal" tabindex="-1" aria-labelledby="fw-modal-title" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered">
-      <div class="modal-content">
-        <div class="modal-header">
-          <h5 class="modal-title" id="fw-modal-title"><i class="bi bi-arrow-up-circle me-2"></i>Firmware update available</h5>
+      <div class="modal-content ml-modal">
+        <div class="modal-header border-0">
+          <h5 class="modal-title" id="fw-modal-title">Firmware update available</h5>
           <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
         </div>
         <div class="modal-body">
@@ -955,13 +680,29 @@
           <div class="fw-notes small" id="fw-modal-notes"></div>
           <p class="small text-muted mt-3 mb-0">Keep Odak plugged in. The update takes about a minute; Odak restarts and the app reconnects by itself.</p>
         </div>
-        <div class="modal-footer">
-          <button type="button" class="btn btn-outline-secondary" id="fw-modal-later" data-bs-dismiss="modal">Not now</button>
-          <button type="button" class="btn btn-primary" id="fw-modal-update"><i class="bi bi-download me-1"></i> Update now</button>
+        <div class="modal-footer border-0">
+          <button type="button" class="btn-ml" id="fw-modal-later" data-bs-dismiss="modal">Not now</button>
+          <button type="button" class="btn-ml primary" id="fw-modal-update">Update now</button>
         </div>
       </div>
     </div>
   </div>
+
+  <!-- Platform notes for the firmware update, moved into #fw-platform-note by renderer.js -->
+  <template id="fw-note-mas">
+    <div class="notice-inline info" data-i18n-html>During the update the app asks you to choose the <b>RPI-RP2</b> drive. Select it and click <b>Install Firmware</b>.</div>
+  </template>
+  <template id="fw-note-mac">
+    <div class="notice-inline" data-i18n-html>
+      <strong>macOS Full Disk Access Required (if not given):</strong><br>
+      To update firmware, you must grant Full Disk Access to this app.<br>
+      <ol class="mb-0 mt-1">
+        <li>Open <b>System Settings &gt; Privacy &amp; Security &gt; Full Disk Access</b></li>
+        <li>Add and enable this app</li>
+        <li>Restart the app</li>
+      </ol>
+    </div>
+  </template>
 
   <script src="../node_modules/bootstrap/dist/js/bootstrap.bundle.min.js"></script>
   <script src="../node_modules/chart.js/dist/chart.umd.js"></script>

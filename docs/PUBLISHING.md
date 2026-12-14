@@ -73,8 +73,11 @@ Everything for macOS and Windows also builds on a Mac, no Windows PC needed. On 
 Node.js LTS and the Windows 11 SDK), prefer `npm run make:msstore` for the Store package: Microsoft's
 MakeAppx builds it (`out\make\appx\x64\OdakGui.appx`). Set `MSSTORE_DEV_CERT` (a .pfx whose subject
 is the publisher `CN=…`) and `MSSTORE_DEV_CERT_PASSWORD` for a test signature; the Store re-signs it.
-**Known issue:** MakeAppx rejects the `.msix` from `make:msix` ("The package block map is not
-valid"), so upload the MakeAppx package until that is fixed.
+The `.msix` from `make:msix` works too and passes the MSIX SDK validator. Earlier versions were
+rejected with `APPX_E_INVALID_BLOCKMAP` because file names with `@` or `+` were not percent-encoded
+in the ZIP the way Microsoft's packager does it; fixed in `scripts/make-msix.js`. To check a package
+before uploading, Microsoft's open-source MSIX SDK (github.com/microsoft/msix-packaging, builds on
+Linux or in Docker) validates it: `makemsix unpack -p package.msix -d out -ss`.
 
 ```bash
 # Microsoft Store package (.msix)

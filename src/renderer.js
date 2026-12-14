@@ -1,25 +1,11 @@
-// Renderer process for ODAK Air Quality Monitor GUI
+// Renderer process for Mountain Labs (Odak): sidebar with devices, and five pages:
+// Today, Analyses, My Plan, Archive and Device. Serial protocol, archive sync and firmware updates.
 
-// Initialize chart containers
-const charts = {};
-const chartData = {
-  temperature: [],
-  humidity: [],
-  co2: [],
-  voc: [],
-  pm1: [],
-  pm25: [],
-  pm10: [],
-  aqi: [],
-  pressure: [],
-  elevation: [],
-  battery: []
-};
-
-// Import modules
-import { initCharts, addDataPoint, updateCharts, clearCharts } from './modules/chart-management.js';
-import { InsightsView, PHASES, samplesFromHistory, samplesFromSeries, parseImportFile, parseCareLog } from './modules/insights.js';
-import { t, lang, locale, saveLanguage, translatePage } from './i18n.js';
+import { PHASES, samplesFromHistory, samplesFromSeries, parseImportFile, parseCareLog } from './modules/insights.js';
+import { TodayView } from './modules/today.js';
+import { AnalysisView } from './modules/analysis.js';
+import { LimitsView, openLimits } from './modules/limits.js';
+import { t, lang, locale, saveLanguage, translatePage, LANGUAGES, sentences } from './i18n.js';
 
 // Static text first, before anything below writes translated text into the page
 translatePage();
@@ -28,10 +14,12 @@ window.api.setLanguage(lang);
 // Daily schedule: profiles and parts of the day, in the firmware's order
 const SCHEDULE_PROFILES = ['weekday', 'weekend'];
 const SCHEDULE_PHASES = ['Wake', 'Focus', 'Rest', 'Sleep'];
+const PAGES = ['today', 'analyses', 'plan', 'archive', 'device'];
+const platform = window.odakPlatform?.platform === 'darwin' ? 'mac' : window.odakPlatform?.platform === 'win32' ? 'win' : 'linux';
+document.body.classList.add(`platform-${platform}`);
 
 document.addEventListener('DOMContentLoaded', () => {
-  // Initialize all charts
-  initCharts();
+  setupChartDefaults();
   
   // DOM Elements
   const portSelect = document.getElementById('port-select');
@@ -52,21 +40,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const updateProgress = document.getElementById('update-progress');
   const updateProgressContainer = document.getElementById('update-progress-container');
   const updateStatus = document.getElementById('update-status');
-  const clearChartsBtn = document.getElementById('clear-charts');
   const errorMessage = document.getElementById('error-message');
-  
-  // Additional DOM elements for enhanced UI
-  const statCo2 = document.getElementById('stat-co2');
-  const statAqi = document.getElementById('stat-aqi');
-  const statVoc = document.getElementById('stat-voc');
-  const statTemp = document.getElementById('stat-temp');
-  const statHumidity = document.getElementById('stat-humidity');
-  const statPm1 = document.getElementById('stat-pm1');
-  const statPm25 = document.getElementById('stat-pm25');
-  const statPm10 = document.getElementById('stat-pm10');
-  const statPressure = document.getElementById('stat-pressure');
-  const statElevation = document.getElementById('stat-elevation');
-  const statBattery = document.getElementById('stat-batt');
   const infoFirmware = document.getElementById('info-firmware');
   const infoBatteryV = document.getElementById('info-battery-v');
   const logCount = document.getElementById('log-count');
@@ -79,12 +53,6 @@ document.addEventListener('DOMContentLoaded', () => {
   const clockDevice = document.getElementById('clock-device');
   const clockStatus = document.getElementById('clock-status');
   
-  // Device history elements
-  const downloadHistoryBtn = document.getElementById('download-history-btn');
-  const historyProgress = document.getElementById('history-progress');
-  const historyProgressContainer = document.getElementById('history-progress-container');
-  const historyStatus = document.getElementById('history-status');
-  
   // Application state
   let isConnected = false;
   let selectedPort = null;
@@ -92,6 +60,8 @@ document.addEventListener('DOMContentLoaded', () => {
   let commandIndex = -1;
   let selectedFirmwarePath = null;
   let loggedLines = 0;
+  let appInfo = { platform: window.odakPlatform?.platform, mas: !!window.odakPlatform?.mas, setupDone: true };
+  let currentPage = 'today';
   
   // Connection lifecycle state
   let connectionSeq = 0;          // bumps on every (re)connect/disconnect so stale startup tasks stop
@@ -104,14 +74,18 @@ document.addEventListener('DOMContentLoaded', () => {
   const lineWaiters = new Set();  // pending request() calls waiting for a reply line
   let historyDump = null;         // history download in progress ($DATA_DUMP)
   let quietCareLog = false;       // Air Coach log download in progress ($CARE_LOG)
+  const skippedPorts = new Set(); // Odak ports the user disconnected by hand: not reconnected until replugged
+  let autoConnecting = false;
+  let appReady = false;           // auto-connect waits for the first-start questions
   
   // ODAK is a Raspberry Pi RP2040 (USB vendor 2e8a)
   const ODAK_USB_VENDOR_ID = '2e8a';
   // How long the device may stay busy (boot, PM warm-up, measurement) before it reads commands
   const DEVICE_READY_TIMEOUT_MS = 90000;
   const AUTO_TIME_KEY = 'odak.autoSetTime';
-  const PRIORITY_KEY = 'odak.priorities';
   const BOARD_KEY = 'odak.board';
+  const VIEWED_KEY = 'odak.viewedDevice';
+  const BACKGROUND_SYNC_MS = 10 * 60 * 1000;
   const fw = {
     version: null,        // installed version read from the device, e.g. '2.9'
     board: null,          // 'v1' / 'v2' from that version
@@ -123,30 +97,35 @@ document.addEventListener('DOMContentLoaded', () => {
     offered: new Set(),   // updates already offered this session ('v2-2.10')
   };
   const MAX_CLI_LINES = 5000;
-  
-  // Setup event listeners
-  setupEventListeners();
-  
-  // Handle API communications
-  setupApiCommunication();
+  const deviceSettings = { freq: null, type: null, lang: null, buzzer: null };
+  const deviceMemory = new Map();  // device id -> { count, usedKb, totalKb, oldest, newest, chain, readAt }
+  const integrity = new Map();     // device id -> result of the last check
+  const verifying = new Set();     // devices being checked now
+  const verifyFailed = new Set();  // devices whose automatic check could not run
   
   function setupEventListeners() {
-    // Interface language: reload in the new language (after closing the port, which the reload would leave open)
+    // Pages
+    for (const item of document.querySelectorAll('.nav-item[data-page]')) {
+      item.addEventListener('click', () => showPage(item.dataset.page));
+    }
+    for (const link of document.querySelectorAll('[data-goto]')) {
+      link.addEventListener('click', () => showPage(link.dataset.goto));
+    }
+    byId('nav-settings').addEventListener('click', openSettings);
+    
+    // Settings: language, name, Windows options
     const langSelect = byId('lang-select');
     langSelect.value = lang;
-    langSelect.addEventListener('change', async () => {
-      saveLanguage(langSelect.value);
-      if (isConnected) {
-        expectingClose = true;
-        await window.api.disconnectPort();
-      }
-      window.location.reload();
+    langSelect.addEventListener('change', () => changeLanguage(langSelect.value));
+    byId('settings-name').addEventListener('change', (event) => {
+      try { localStorage.setItem(USER_NAME_KEY, event.target.value.trim()); } catch (e) { /* ignore */ }
     });
-    
-    // Names
-    byId('user-btn').addEventListener('click', askUserName);
-    byId('device-rename-btn').addEventListener('click', () => nameConnectedDevice(false));
-    byId('ins-device').addEventListener('change', (event) => loadDeviceHistory(event.target.value));
+    byId('settings-archive').addEventListener('click', () => {
+      bootstrap.Modal.getOrCreateInstance(byId('settings-modal')).hide();
+      showPage('archive');
+    });
+    byId('settings-tray').addEventListener('change', (event) => window.api.setSettings({ closeToTray: event.target.checked }));
+    byId('settings-login').addEventListener('change', (event) => window.api.setSettings({ openAtLogin: event.target.checked }));
     
     // Port selection and connection
     connectBtn.addEventListener('click', () => connectToPort());
@@ -157,27 +136,14 @@ document.addEventListener('DOMContentLoaded', () => {
     // CLI Interface
     cliSendBtn.addEventListener('click', sendCommand);
     cliInput.addEventListener('keydown', handleCliInputKeydown);
-    
-    // Add clear console button listener
-    const clearConsoleBtn = document.getElementById('clear-console');
-    if (clearConsoleBtn) {
-      clearConsoleBtn.addEventListener('click', () => {
-        clearCliOutput();
-      });
-    }
-    
-    // Add export console button listener
-    const exportConsoleBtn = document.getElementById('export-console');
-    if (exportConsoleBtn) {
-      exportConsoleBtn.addEventListener('click', () => {
-        exportConsoleOutput();
-      });
-    }
+    byId('clear-console').addEventListener('click', () => clearCliOutput());
+    byId('export-console').addEventListener('click', () => exportConsoleOutput());
     
     cmdBtns.forEach(btn => {
       btn.addEventListener('click', () => {
         const cmd = btn.dataset.cmd;
         const immediate = btn.dataset.immediate === 'true';
+        byId('adv-cli').open = true;
         
         if (immediate) {
           // Send immediately for commands that don't require values
@@ -201,25 +167,19 @@ document.addEventListener('DOMContentLoaded', () => {
     updateFirmwareBtn.addEventListener('click', updateFirmware);
     byId('fw-install').addEventListener('click', installLatestFirmware);
     byId('fw-check').addEventListener('click', loadFirmwareList);
-    byId('firmware-tab').addEventListener('shown.bs.tab', () => {
-      if (!fw.boards && !fw.loading) loadFirmwareList();
-    });
     byId('fw-board-select').addEventListener('change', () => {
       try { localStorage.setItem(BOARD_KEY, byId('fw-board-select').value); } catch (e) { /* ignore */ }
       renderFirmware();
     });
     byId('fw-modal-update').addEventListener('click', () => {
       bootstrap.Modal.getOrCreateInstance(byId('fw-modal')).hide();
-      bootstrap.Tab.getOrCreateInstance(byId('firmware-tab')).show();
+      showPage('device');
       installLatestFirmware();
     });
     try {
       const savedBoard = localStorage.getItem(BOARD_KEY);
       if (savedBoard) byId('fw-board-select').value = savedBoard;
     } catch (e) { /* ignore */ }
-    
-    // Charts
-    clearChartsBtn.addEventListener('click', clearCharts);
     
     // Device clock
     setTimeBtn.addEventListener('click', () => setDeviceTime());
@@ -232,47 +192,53 @@ document.addEventListener('DOMContentLoaded', () => {
     tickClock();
     setInterval(tickClock, 1000);
     
+    // Device: name and settings
+    const nameInput = byId('dev-name');
+    nameInput.addEventListener('change', () => renameDevice(viewedDevice, nameInput.value));
+    nameInput.addEventListener('keydown', (event) => { if (event.key === 'Enter') nameInput.blur(); });
+    for (const select of document.querySelectorAll('.settings-card select[data-cmd]')) {
+      select.addEventListener('change', () => writeDeviceSetting(select));
+    }
+    
     // Daily schedule
-    byId('sched-save-btn').addEventListener('click', saveDeviceSchedule);
-    byId('sched-read-btn').addEventListener('click', () => readDeviceSchedule());
-    byId('sched-clear-btn').addEventListener('click', clearDeviceSchedule);
+    byId('plan-save').addEventListener('click', savePlan);
     for (const input of document.querySelectorAll('.schedule-profile input[type="time"]')) {
-      input.addEventListener('input', renderScheduleVisuals);
+      input.addEventListener('input', () => {
+        renderScheduleVisuals();
+        if (isConnected) setScheduleStatus(t('Click "Save to Odak" to keep the changes.'));
+      });
     }
     byId('sched-copy-btn').addEventListener('click', () => {
       SCHEDULE_PHASES.forEach((_, i) => { byId(`sched-weekend-${i}`).value = byId(`sched-weekday-${i}`).value; });
       renderScheduleVisuals();
-      setScheduleStatus(t('Weekend times copied from weekdays. Click "Save to device" to keep them.'));
+      setScheduleStatus(t('Weekend times copied from weekdays. Click "Save to Odak" to keep them.'));
     });
     
-    // Insights
-    byId('ins-sync-btn').addEventListener('click', syncInsights);
-    byId('ins-open-btn').addEventListener('click', openHistoryFile);
-    byId('ins-export-btn').addEventListener('click', exportBackup);
+    // Today and Archive
+    byId('today-sync').addEventListener('click', () => syncNow());
+    byId('ar-sync').addEventListener('click', () => syncNow());
+    byId('today-export').addEventListener('click', () => exportArchive('csv'));
+    byId('ar-export').addEventListener('click', () => exportArchive(document.querySelector('input[name="ar-format"]:checked').value));
+    byId('ar-import').addEventListener('click', openHistoryFile);
+    byId('ar-change').addEventListener('click', changeArchiveFolder);
+    byId('ar-reveal').addEventListener('click', () => window.api.revealArchive());
+    byId('ar-verify').addEventListener('click', () => verifyArchive(viewedDevice, { show: true }));
+    byId('today-banner-switch').addEventListener('click', () => {
+      if (connectedDevice) selectDevice(connectedDevice.id);
+    });
     setupDropImport();
     
-    // Priorities
-    for (const c of priorityChecks()) {
-      c.addEventListener('change', () => {
-        updatePriorityPicker();
-        setPriorityStatus(isConnected ? t('Click "Save to device" to keep this choice.') : t('Used in Insights. Connect to save it on the device.'));
-        insightsView.render();
+    // Windows has no menu bar: the shortcuts live here (macOS and Linux: in the menu)
+    if (platform === 'win') {
+      document.addEventListener('keydown', (event) => {
+        if (!event.ctrlKey || event.altKey || event.metaKey) return;
+        const key = event.key.toLowerCase();
+        if (/^[1-5]$/.test(key)) { showPage(PAGES[Number(key) - 1]); event.preventDefault(); }
+        else if (key === 'r') { syncNow(); event.preventDefault(); }
+        else if (key === 'e') { exportArchive('csv'); event.preventDefault(); }
+        else if (key === ',') { openSettings(); event.preventDefault(); }
       });
     }
-    byId('prio-save-btn').addEventListener('click', saveDevicePriorities);
-    try {
-      const saved = JSON.parse(localStorage.getItem(PRIORITY_KEY) || '[]');
-      if (Array.isArray(saved)) setPriorities(saved);
-    } catch (e) { /* storage blocked or bad value */ }
-    byId('insights-tab').addEventListener('shown.bs.tab', () => {
-      insightsView.render();  // the chart needs a visible canvas
-      // Fetch new measurements when the tab is opened (at most every 10 minutes)
-      if (isConnected && insightsSource === 'device' && Date.now() - lastSyncAt > 10 * 60 * 1000) syncInsights();
-    });
-    byId('schedule-tab').addEventListener('shown.bs.tab', renderScheduleVisuals);
-    
-    // Device history
-    downloadHistoryBtn.addEventListener('click', downloadHistory);
   }
   
   function setupApiCommunication() {
@@ -300,6 +266,57 @@ document.addEventListener('DOMContentLoaded', () => {
     window.api.onFirmwareProgress((data) => {
       updateFirmwareProgress(data);
     });
+    
+    // Menu, tray and quit
+    window.api.onAppCommand(({ name, data }) => {
+      if (name === 'page' && PAGES.includes(data)) showPage(data);
+      else if (name === 'sync') syncNow();
+      else if (name === 'limits') openLimits('iaq');
+      else if (name === 'export') exportArchive('csv');
+      else if (name === 'settings') openSettings();
+      else if (name === 'quit') prepareQuit();
+    });
+  }
+  
+  // ─── Pages ──────────────────────────────────────────────────────────────────
+  function showPage(page) {
+    if (!PAGES.includes(page)) return;
+    currentPage = page;
+    for (const section of document.querySelectorAll('.page')) section.classList.toggle('on', section.id === `page-${page}`);
+    for (const item of document.querySelectorAll('.nav-item[data-page]')) {
+      const on = item.dataset.page === page;
+      item.classList.toggle('on', on);
+      if (on) item.setAttribute('aria-current', 'page'); else item.removeAttribute('aria-current');
+    }
+    byId('content').scrollTop = 0;
+    // Charts need a visible canvas
+    if (page === 'today') { renderToday(); todayView.renderChart(); }
+    if (page === 'analyses') analysisView.render();
+    if (page === 'plan') renderScheduleVisuals();
+    if (page === 'archive') renderArchive();
+    if (page === 'device') {
+      renderDevicePage();
+      if (!fw.boards && !fw.loading) loadFirmwareList();
+    }
+  }
+  
+  function openSettings() {
+    byId('settings-name').value = userName() || '';
+    byId('settings-tray').checked = !!appInfo.closeToTray;
+    byId('settings-login').checked = !!appInfo.openAtLogin;
+    byId('settings-login-row').classList.toggle('d-none', !!appInfo.store);
+    bootstrap.Modal.getOrCreateInstance(byId('settings-modal')).show();
+  }
+  
+  /** Switch the interface language: reload in it (after closing the port, which the reload would leave open). */
+  async function changeLanguage(code) {
+    if (!LANGUAGES[code]) return;
+    saveLanguage(code);
+    if (isConnected) {
+      expectingClose = true;
+      await window.api.disconnectPort();
+    }
+    window.location.reload();
   }
   
   // ─── Names: the user's and the devices' ─────────────────────────────────────
@@ -337,67 +354,160 @@ document.addEventListener('DOMContentLoaded', () => {
     try { return localStorage.getItem(USER_NAME_KEY); } catch (e) { return ''; }
   }
   
-  function showUserName() {
-    byId('user-name').textContent = userName() || '';
-  }
-  
-  async function askUserName() {
-    const name = await askName({
-      title: t('Welcome to Mountain Labs'),
-      text: t('What should we call you? Your name stays on this computer.'),
-      placeholder: t('Your name'),
-      value: userName() || '',
-    });
-    // "Not now" is remembered too, so the first-start question comes only once
-    try { localStorage.setItem(USER_NAME_KEY, name ?? (userName() || '')); } catch (e) { /* ignore */ }
-    showUserName();
-  }
-  
-  /** What to call a device in the interface. */
+  /** What to call a device in the interface: its name, else "Odak" and the end of its serial number. */
   function deviceLabel(id, name) {
-    return name || (id === '' ? t('Earlier data') : 'Odak');
+    if (name) return name;
+    if (id === '') return t('Earlier data');
+    if (!id || id === 'odak') return 'Odak';
+    return `Odak ${String(id).slice(-4).toUpperCase()}`;
   }
   
-  /** Connected to an Odak: recognise it, or ask for a name the first time. */
+  function deviceById(id) {
+    return deviceList.find((d) => d.id === id) || null;
+  }
+  
+  /** Connected to an Odak: recognise it; a device never seen before is asked for a name. */
   async function identifyDevice(path) {
     const port = knownPorts.find((p) => p.path === path);
     connectedDevice = port && isOdakPort(port) ? { id: port.serialNumber || 'odak', name: null } : null;
-    showConnectedDevice();
+    renderShell();
     if (!connectedDevice) return;
     const seen = await window.api.deviceSeen(connectedDevice.id);
     if (!seen.success) return;
     connectedDevice.name = seen.device.name;
-    showConnectedDevice();
-    if (!connectedDevice.name) await nameConnectedDevice(true);
-    // Stay on what is shown until this device has data of its own (its first sync may claim it)
-    const hasData = deviceList.some((d) => d.id === connectedDevice?.id && d.count > 0);
-    if (insightsSource === 'device' && hasData) await loadDeviceHistory(connectedDevice.id);
+    // Show the device that is plugged in, unless the user is looking at another one on purpose
+    if (viewedDevice === null || !deviceById(viewedDevice)?.count || !viewedByUser) await loadDeviceHistory(connectedDevice.id);
+    else await refreshDeviceList();
+    if (seen.isNew && !connectedDevice.name) await nameNewDevice();
   }
   
-  async function nameConnectedDevice(isNew) {
+  async function nameNewDevice() {
     const device = connectedDevice;
     if (!device) return;
-    const fallback = `Odak ${deviceList.filter((d) => d.id !== '' && d.name).length + 1}`;
     const name = await askName({
-      title: isNew ? t('New Odak found') : t('Rename this device'),
+      title: t('New Odak found'),
       text: t('Give it a name so you can tell your devices apart, for example the room it is in.'),
       placeholder: t('Living room, bedroom…'),
-      value: device.name || fallback,
+      value: '',
     });
-    const chosen = name || device.name || fallback;
-    await window.api.renameDevice(device.id, chosen);
-    device.name = chosen;
-    showConnectedDevice();
-    await loadDeviceHistory(viewedDevice ?? device.id);
+    if (name) await renameDevice(device.id, name);
   }
   
-  function showConnectedDevice() {
-    byId('info-device').textContent = connectedDevice ? deviceLabel(connectedDevice.id, connectedDevice.name) : '--';
-    byId('device-rename-btn').classList.toggle('d-none', !connectedDevice);
-    if (isConnected) {
-      connectionStatus.innerHTML = '<span class="badge connected"><i class="bi bi-link me-1"></i> </span>';
-      connectionStatus.firstChild.append(t('Connected to {path}', { path: connectedDevice?.name || lastConnectedPort }));
+  async function renameDevice(id, name) {
+    if (id === null || id === undefined) return;
+    const clean = String(name || '').trim().slice(0, 40);
+    const result = await window.api.renameDevice(id, clean);
+    if (!result.success) {
+      displayError({ message: t('Could not rename the device'), details: result.error });
+      return;
     }
+    if (connectedDevice?.id === id) connectedDevice.name = clean || null;
+    await refreshDeviceList();
+  }
+  
+  async function removeDevice(d) {
+    const result = await window.api.removeDevice(d.id, deviceLabel(d.id, d.name), d.count.toLocaleString(locale));
+    if (result.canceled) return;
+    if (!result.success) {
+      setArchiveStatus(t('Could not remove the device: {error}', { error: result.error }), 'danger');
+      return;
+    }
+    integrity.delete(d.id);
+    verifyFailed.delete(d.id);
+    deviceMemory.delete(d.id);
+    // Showing the removed device: switch to the most recently seen one
+    if (d.id === viewedDevice) await loadDeviceHistory();
+    else await refreshDeviceList();
+    setArchiveStatus(t('{name} removed from the archive.', { name: deviceLabel(d.id, d.name) }), 'success');
+    renderArchive();
+  }
+
+  async function refreshDeviceList() {
+    const result = await window.api.loadHistory(viewedDevice ?? undefined);
+    if (result.success) deviceList = result.devices;
+    renderShell();
+  }
+  
+  // ─── Sidebar and the shared status ──────────────────────────────────────────
+  function relativeTime(ms) {
+    if (!ms) return '';
+    const minutes = Math.round((Date.now() - ms) / 60000);
+    if (minutes < 1) return t('just now');
+    if (minutes < 60) return t('{n} min ago', { n: minutes });
+    const sameDay = new Date(ms).toDateString() === new Date().toDateString();
+    if (sameDay) return t('today {time}', { time: new Date(ms).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' }) });
+    const yesterday = new Date(Date.now() - 86400e3).toDateString() === new Date(ms).toDateString();
+    if (yesterday) return t('yesterday {time}', { time: new Date(ms).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' }) });
+    return new Date(ms).toLocaleDateString(locale, { day: 'numeric', month: 'short' });
+  }
+  
+  /** Devices for the sidebar: those with data, and the connected one. */
+  function sidebarDevices() {
+    const list = deviceList.filter((d) => d.count > 0 || d.id === connectedDevice?.id);
+    if (connectedDevice && !list.some((d) => d.id === connectedDevice.id)) list.unshift({ id: connectedDevice.id, name: connectedDevice.name, count: 0 });
+    return list;
+  }
+  
+  function renderSidebar() {
+    const list = sidebarDevices();
+    byId('sb-device-list').replaceChildren(...list.map((d) => {
+      const live = isConnected && d.id === connectedDevice?.id;
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = `sb-device${d.id === viewedDevice ? ' on' : ''}${live ? ' live' : ''}`;
+      button.innerHTML = '<span class="sb-dot" aria-hidden="true"></span><span class="sb-device-text"><span class="sb-device-name"></span><span class="sb-device-sub"></span></span>';
+      const name = live ? deviceLabel(d.id, connectedDevice.name ?? d.name) : deviceLabel(d.id, d.name);
+      button.querySelector('.sb-device-name').textContent = name;
+      button.querySelector('.sb-device-sub').textContent = live
+        ? t('Connected · live')
+        : d.syncedAt ? t('Synced {when}', { when: relativeTime(d.syncedAt) }) : d.lastSeen ? t('Seen {when}', { when: relativeTime(d.lastSeen) }) : t('Not connected');
+      if (d.id === viewedDevice) button.setAttribute('aria-current', 'true');
+      button.addEventListener('click', () => selectDevice(d.id));
+      return button;
+    }));
+    byId('sb-hint').textContent = list.length ? t('A new Odak shows up here when you plug it in.') : t('Connect Odak with USB to start your archive.');
+    
+    // Archive card
+    const card = byId('sb-archive');
+    const check = integrity.get(viewedDevice);
+    const total = deviceList.reduce((sum, d) => sum + (d.count || 0), 0);
+    card.classList.toggle('busy', !!historySync);
+    card.classList.toggle('bad', !!check && !check.ok);
+    card.classList.toggle('warn', !historySync && !!syncError);
+    let title;
+    if (historySync) title = t('Syncing…');
+    else if (check && !check.ok) title = t('Archive needs a check');
+    else if (syncError) title = t('Last sync failed');
+    else if (isConnected && lastSyncAt) title = t('Archive up to date');
+    else title = t('Archive');
+    byId('sb-archive-title').textContent = title;
+    const viewed = deviceById(viewedDevice);
+    byId('sb-archive-sub').textContent = total
+      ? `${t('{count} measurements', { count: total.toLocaleString(locale) })}${viewed?.syncedAt ? ` · ${t('synced {when}', { when: relativeTime(viewed.syncedAt) })}` : ''}`
+      : t('No measurements yet');
+    
+    // Tray (Windows): one line about the state
+    window.api.setTrayStatus(historySync ? t('Syncing…')
+      : isConnected ? t('{name} connected', { name: deviceLabel(connectedDevice?.id, connectedDevice?.name) })
+        : t('Odak not connected'));
+  }
+  
+  /** Everything that depends on the device, the connection or the archive. */
+  function renderShell() {
+    renderSidebar();
+    if (currentPage === 'today') renderToday();
+    if (currentPage === 'archive') renderArchive();
+    if (currentPage === 'device') renderDevicePage();
+    byId('plan-save').disabled = !isConnected;
+  }
+  
+  let viewedByUser = false;
+  async function selectDevice(id) {
+    viewedByUser = id !== connectedDevice?.id;
+    try { localStorage.setItem(VIEWED_KEY, JSON.stringify(id)); } catch (e) { /* ignore */ }
+    await loadDeviceHistory(id);
+    if (currentPage === 'archive' || currentPage === 'device' || currentPage === 'plan') return;
+    showPage(currentPage);
   }
   
   // Port Management Functions
@@ -486,6 +596,21 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     
     tryAutoReconnect(ports);
+    autoConnect(ports);
+  }
+  
+  /** Connect to an Odak on its own when one is plugged in (not one the user disconnected by hand). */
+  async function autoConnect(ports) {
+    for (const path of [...skippedPorts]) if (!ports.some((p) => p.path === path)) skippedPorts.delete(path);
+    if (!appReady || isConnected || reconnectWanted || autoConnecting || firmwareUpdating) return;
+    const port = ports.find((p) => isOdakPort(p) && !skippedPorts.has(p.path));
+    if (!port) return;
+    autoConnecting = true;
+    try {
+      await connectToPort(port.path, { auto: true });
+    } finally {
+      autoConnecting = false;
+    }
   }
   
   async function refreshPorts() {
@@ -542,14 +667,12 @@ document.addEventListener('DOMContentLoaded', () => {
     connectBtn.disabled = true;
     disconnectBtn.disabled = false;
     setTimeBtn.disabled = false;
-    setScheduleButtons(true);
-    downloadHistoryBtn.disabled = false;
-    insSyncBtn.disabled = false;
-    byId('prio-save-btn').disabled = false;
-    connectionStatus.innerHTML = `<span class="badge connected"><i class="bi bi-link me-1"></i> ${t('Connected to {path}', { path })}</span>`;
+    syncError = null;
+    connectionStatus.innerHTML = `<span class="pill good">${t('Connected to {path}', { path })}</span>`;
     updateFirmwareBtn.disabled = !selectedFirmwarePath;
     addToCliOutput(t('Connected to {path}', { path }), 'cli-command');
     deviceIdentified = identifyDevice(path);
+    renderShell();
     runConnectTasks(connectionSeq);
   }
   
@@ -567,6 +690,8 @@ document.addEventListener('DOMContentLoaded', () => {
       connectBtn.disabled = true;
       disconnectBtn.disabled = true;
       expectingClose = true;
+      // Disconnected by hand: don't connect again on its own until it is unplugged
+      if (lastConnectedPort) skippedPorts.add(lastConnectedPort);
       
       const result = await window.api.disconnectPort();
       
@@ -597,15 +722,13 @@ document.addEventListener('DOMContentLoaded', () => {
   
   function showDisconnected() {
     connectedDevice = null;
-    showConnectedDevice();
-    connectionStatus.innerHTML = `<span class="badge disconnected"><i class="bi bi-broadcast me-1"></i> ${t('Disconnected')}</span>`;
+    connectionStatus.innerHTML = `<span class="pill info">${t('Disconnected')}</span>`;
     connectBtn.disabled = false;
     disconnectBtn.disabled = true;
     setTimeBtn.disabled = true;
-    setScheduleButtons(false);
     setScheduleStatus('');
-    downloadHistoryBtn.disabled = !historyInfo;
-    insSyncBtn.disabled = true;
+    todayView.clearLive();
+    for (const key of Object.keys(deviceSettings)) deviceSettings[key] = null;
     // Forget the board: another Odak may be plugged in next. The dropdown keeps the last one as a suggestion.
     if (!firmwareUpdating) {
       if (fw.board) byId('fw-board-select').value = fw.board;
@@ -614,8 +737,9 @@ document.addEventListener('DOMContentLoaded', () => {
       fw.readState = 'none';
       renderFirmware();
     }
-    byId('prio-save-btn').disabled = true;
-    clockDevice.textContent = '';
+    clockDevice.textContent = t('Odak is not connected');
+    renderShell();
+    if (currentPage === 'today') todayView.render();
   }
   
   function updateConnectionStatus(status) {
@@ -636,7 +760,7 @@ document.addEventListener('DOMContentLoaded', () => {
     showDisconnected();
     if (firmwareUpdating) {
       // The flash script closed the port; we reconnect once the update is done
-      connectionStatus.innerHTML = `<span class="badge bg-warning text-dark"><i class="bi bi-arrow-up-circle me-1"></i> ${t('Updating firmware…')}</span>`;
+      connectionStatus.innerHTML = `<span class="pill mid">${t('Updating firmware…')}</span>`;
       connectBtn.disabled = true;
       return;
     }
@@ -650,7 +774,7 @@ document.addEventListener('DOMContentLoaded', () => {
   function startReconnectWait() {
     if (!lastConnectedPort) return;
     reconnectWanted = true;
-    connectionStatus.innerHTML = `<span class="badge bg-warning text-dark"><i class="bi bi-hourglass-split me-1"></i> ${t('Device restarting / unplugged — waiting…')}</span>`;
+    connectionStatus.innerHTML = `<span class="pill mid">${t('Device restarting / unplugged — waiting…')}</span>`;
     connectBtn.disabled = true;
     disconnectBtn.disabled = false;  // acts as "stop waiting"
     // Poll ports faster than the regular 5 s refresh while we wait
@@ -731,10 +855,68 @@ document.addEventListener('DOMContentLoaded', () => {
     return reply !== null && seq === connectionSeq;
   }
   
+  /**
+   * $GET_SETTINGS doubles as "are you ready?". Its lines:
+   *   Language: TR|EN   Meas Freq: 3|5|10 mins   Meas Type: Celcius - Meter|Farhenheit - Feet   Buzzer: ON|OFF
+   */
+  async function readDeviceSettings(seq) {
+    const line = (prefix) => waitForLine((l) => l.startsWith(prefix), DEVICE_READY_TIMEOUT_MS);
+    const others = [line('Meas Freq:'), line('Meas Type:'), line('Buzzer:')];
+    const language = await request('$GET_SETTINGS', (l) => l.startsWith('Language:'), DEVICE_READY_TIMEOUT_MS);
+    if (language === null || seq !== connectionSeq) return false;
+    const [freq, type, buzzer] = await Promise.race([
+      Promise.all(others),
+      new Promise((resolve) => setTimeout(() => resolve([null, null, null]), 2000)),
+    ]);
+    deviceSettings.lang = /\bEN\b/.test(language) ? '1' : /\bTR\b/.test(language) ? '0' : null;
+    deviceSettings.freq = freq ? ({ 3: '0', 5: '1', 10: '2' })[(/(\d+)/.exec(freq) || [])[1]] ?? null : null;
+    deviceSettings.type = type ? (/Celc|Cels/i.test(type) ? '0' : /Fahr|Farh/i.test(type) ? '1' : null) : null;
+    deviceSettings.buzzer = buzzer ? (/ON/.test(buzzer) ? '0' : /OFF/.test(buzzer) ? '1' : null) : null;
+    renderDeviceSettings();
+    return true;
+  }
+  
+  function renderDeviceSettings() {
+    const map = { 'set-freq': 'freq', 'set-type': 'type', 'set-lang': 'lang', 'set-buzzer': 'buzzer' };
+    for (const [id, key] of Object.entries(map)) {
+      const select = byId(id);
+      const value = deviceSettings[key];
+      select.disabled = !isConnected || value === null;
+      if (value !== null) select.value = value;
+    }
+  }
+  
+  /** $SET_FREQ,n / $SET_TYPE,n / $SET_LANG,n / $SET_BUZZER,n straight from the select. */
+  async function writeDeviceSetting(select) {
+    if (!isConnected) return;
+    const seq = connectionSeq;
+    const status = byId('set-status');
+    status.className = 'muted small-text';
+    status.textContent = t('Waiting for the device to finish what it is doing…');
+    select.disabled = true;
+    try {
+      if (!(await waitForDeviceReady(seq))) {
+        if (seq === connectionSeq) { status.className = 'small-text danger'; status.textContent = t('The device did not respond.'); }
+        return;
+      }
+      const sent = await window.api.sendCommand(`$${select.dataset.cmd},${select.value}`);
+      if (!sent.success) throw new Error(sent.error || '');
+      await readDeviceSettings(seq);
+      if (seq !== connectionSeq) return;
+      status.className = 'small-text success';
+      status.textContent = t('Saved on Odak at {time}.', { time: new Date().toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' }) });
+    } catch (error) {
+      status.className = 'small-text danger';
+      status.textContent = t('Failed: {error}', { error: error.message });
+    } finally {
+      renderDeviceSettings();
+    }
+  }
+  
   async function runConnectTasks(seq) {
     infoFirmware.textContent = t('checking…');
     setDeviceFirmware(null, 'checking');
-    if (!(await waitForDeviceReady(seq))) {
+    if (!(await readDeviceSettings(seq))) {
       if (seq === connectionSeq) {
         infoFirmware.textContent = t('no reply');
         setDeviceFirmware(null);
@@ -751,7 +933,9 @@ document.addEventListener('DOMContentLoaded', () => {
     if (autoTimeToggle.checked) await setDeviceTime({ seq, alreadyReady: true });
     else await refreshDeviceTime(seq);
     if (seq === connectionSeq) await readDeviceSchedule({ seq, alreadyReady: true });
-    if (seq === connectionSeq) await readDevicePriorities(seq);
+    // Bring the archive up to date, then keep it so while connected
+    await deviceIdentified;
+    if (seq === connectionSeq) await syncNow({ quiet: true });
   }
   
   // ─── Device clock ───────────────────────────────────────────────────────────
@@ -770,7 +954,7 @@ document.addEventListener('DOMContentLoaded', () => {
   }
   
   function setClockStatus(text, kind = 'muted') {
-    clockStatus.className = `small text-${kind}`;
+    clockStatus.className = `small-text ${kind}`;
     clockStatus.textContent = text;
   }
   
@@ -781,14 +965,13 @@ document.addEventListener('DOMContentLoaded', () => {
     if (reply === null) {
       clockDevice.textContent = '';
     } else if (reply.includes('Unknown command')) {
-      clockDevice.innerHTML = `<span class="text-muted">${t('Device clock: not available in this firmware')}</span>`;
+      clockDevice.textContent = t('Device clock: not available in this firmware');
     } else if (reply.startsWith('Time: not set')) {
-      clockDevice.innerHTML = `<span class="text-warning fw-medium"><i class="bi bi-exclamation-triangle me-1"></i>${t('Device clock is not set')}</span>`;
+      clockDevice.innerHTML = `<span class="pill mid">${t('Device clock is not set')}</span>`;
     } else {
       // "Time: 2026-10-15 09:18:18 UTC (local 2026-10-15 12:18:18, offset +180 min)"
       const local = /local ([\d-]+ [\d:]+)/.exec(reply);
-      clockDevice.innerHTML = '<span class="text-success fw-medium"><i class="bi bi-check-circle me-1"></i></span>';
-      clockDevice.firstChild.append(t('Device clock: {time}', { time: local ? local[1] : reply.slice(6) }));
+      clockDevice.textContent = t('Device clock: {time}', { time: local ? local[1] : reply.slice(6) });
     }
   }
   
@@ -834,13 +1017,11 @@ document.addEventListener('DOMContentLoaded', () => {
   // Protocol: $SET_SCHEDULE,<weekday|weekend>,<wake>,<focus>,<rest>,<sleep>  (HH:MM)
   //           $GET_SCHEDULE -> "Schedule weekday: wake 07:00, focus 09:00, rest 18:00, sleep 23:00"
   //                            "Schedule weekend: ..."  or  "Schedule: not set"
-  //           $CLEAR_SCHEDULE -> "Schedule cleared"
   function byId(id) { return document.getElementById(id); }
-  function schedButtons() { return [byId('sched-save-btn'), byId('sched-read-btn'), byId('sched-clear-btn')]; }
 
   function setScheduleStatus(text, kind = 'muted') {
     const el = byId('sched-status');
-    el.className = `small text-${kind}`;
+    el.className = `status-line ${kind}`;
     el.textContent = text;
   }
 
@@ -851,7 +1032,7 @@ document.addEventListener('DOMContentLoaded', () => {
     el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   }
   
-  /** The schedule in the form as minutes, for Insights; null while it has an error. */
+  /** The schedule in the form as minutes, for Analyses; null while it has an error. */
   function getSchedule() {
     const result = {};
     for (const profile of SCHEDULE_PROFILES) {
@@ -885,7 +1066,7 @@ document.addEventListener('DOMContentLoaded', () => {
       });
       const width = ((to - from) / 1440) * 100;
       const p = PHASES[phase];
-      segments.push(`<div class="sched-seg" style="width:${width}%;background:${p.color}" title="${p.name}">${width > 9 ? `<i class="bi ${p.icon}"></i> ${p.name}` : ''}</div>`);
+      segments.push(`<div class="sched-seg" style="width:${width}%;background:${p.color}" title="${p.name}"></div>`);
     }
     const tickHtml = ticks ? `<div class="sched-ticks">${[0, 3, 6, 9, 12, 15, 18, 21, 24].map((h) => `<span style="left:${(h / 24) * 100}%">${String(h).padStart(2, '0')}</span>`).join('')}</div>` : '';
     return `<div class="sched-segs">${segments.join('')}</div>${tickHtml}`;
@@ -899,7 +1080,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const box = document.querySelector(`.schedule-profile[data-profile="${profile}"]`);
       box.classList.toggle('has-error', !!plan.error);
       if (plan.error) {
-        byId(`sched-bar-${profile}`).innerHTML = `<div class="sched-error small"><i class="bi bi-exclamation-triangle me-1"></i>${plan.error.replace(/^[^:]+: /, '')}</div>`;
+        byId(`sched-bar-${profile}`).innerHTML = `<div class="sched-error">${plan.error.replace(/^[^:]+: /, '')}</div>`;
         SCHEDULE_PHASES.forEach((_, i) => { byId(`sched-dur-${profile}-${i}`).textContent = ''; });
         continue;
       }
@@ -911,17 +1092,10 @@ document.addEventListener('DOMContentLoaded', () => {
       });
       byId(`sched-bar-${profile}`).innerHTML = scheduleBarHtml(minutes);
     }
-    const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((d) => t(d));
-    byId('sched-week').innerHTML = days.map((day, i) => {
-      const profile = i >= 5 ? 'weekend' : 'weekday';
-      return `<div class="sched-week-row ${profile}"><span class="sched-week-day">${day}</span>
-        <div class="sched-bar flex-grow-1">${plans[profile] ? scheduleBarHtml(plans[profile], { ticks: i === 6 }) : `<div class="sched-error small">${t('Fix the times above')}</div>`}</div></div>`;
-    }).join('');
-    insightsView.render();
   }
 
   function setScheduleButtons(enabled) {
-    for (const b of schedButtons()) b.disabled = !enabled;
+    byId('plan-save').disabled = !enabled;
   }
 
   const toMinutes = (hhmm) => {
@@ -990,7 +1164,8 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  async function saveDeviceSchedule() {
+  /** My Plan: write both day plans to Odak. Allergy and fatigue triggers are always watched; there is nothing to choose. */
+  async function savePlan() {
     const plans = SCHEDULE_PROFILES.map(readSchedulePlan);
     const badIndex = plans.findIndex((p) => p.error);
     if (badIndex >= 0) {
@@ -1011,94 +1186,11 @@ document.addEventListener('DOMContentLoaded', () => {
         if (reply.includes('Unknown command')) return setScheduleStatus(t('This firmware does not support schedules yet.'), 'warning');
         if (reply.startsWith('SET_SCHEDULE error')) return setScheduleStatus(t(profile === 'weekday' ? 'The device rejected the weekday schedule.' : 'The device rejected the weekend schedule.'), 'danger');
       }
-      setScheduleStatus(t('Schedule saved at {time}.', { time: new Date().toLocaleTimeString(locale) }), 'success');
-    });
-  }
-
-  async function clearDeviceSchedule() {
-    if (!confirm(t('Remove the daily schedule from the device? The "My day" screens will be empty until a new one is saved.'))) return;
-    const seq = connectionSeq;
-    await withDevice(seq, false, async () => {
-      const reply = await request('$CLEAR_SCHEDULE', (l) => l.startsWith('Schedule cleared') || l.includes('Unknown command: CLEAR_SCHEDULE'), 5000);
-      if (seq !== connectionSeq) return;
-      if (reply === null) setScheduleStatus(t('No answer to CLEAR_SCHEDULE.'), 'danger');
-      else if (reply.includes('Unknown command')) setScheduleStatus(t('This firmware does not support schedules yet.'), 'warning');
-      else setScheduleStatus(t('Schedule removed from the device.'), 'success');
+      setScheduleStatus(t('Saved on Odak at {time}.', { time: new Date().toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' }) }), 'success');
     });
   }
   
-  // ─── Priorities ─────────────────────────────────────────────────────────────
-  // Protocol: $SET_PRIORITY[,<a>[,<b>]]  (0 allergy, 1 infection, 2 fatigue/migraine, 3 focus; up to 2; none = clear)
-  //           $GET_PRIORITY -> "Priority: 0 allergy 3 focus"  or  "Priority: not set"
-  function priorityChecks() {
-    return [...document.querySelectorAll('.priority-check')];
-  }
-  
-  function getPriorities() {
-    return priorityChecks().filter(c => c.checked).map(c => Number(c.value));
-  }
-  
-  function setPriorityStatus(text, kind = 'muted') {
-    const el = byId('prio-status');
-    el.className = `small text-${kind}`;
-    el.textContent = text;
-  }
-  
-  // At most two; remember the choice for when no device is connected
-  function updatePriorityPicker() {
-    const chosen = getPriorities();
-    for (const c of priorityChecks()) {
-      c.disabled = !c.checked && chosen.length >= 2;
-      c.closest('.priority-option').classList.toggle('selected', c.checked);
-    }
-    try { localStorage.setItem(PRIORITY_KEY, JSON.stringify(chosen)); } catch (e) { /* ignore */ }
-  }
-  
-  function setPriorities(list) {
-    for (const c of priorityChecks()) c.checked = list.includes(Number(c.value));
-    updatePriorityPicker();
-  }
-  
-  async function readDevicePriorities(seq) {
-    const reply = await request('$GET_PRIORITY', (l) => l.startsWith('Priority:') || l.includes('Unknown command: GET_PRIORITY'), 5000);
-    if (seq !== connectionSeq || reply === null) return;
-    if (reply.includes('Unknown command')) {
-      setPriorityStatus(t('This firmware has no Air Coach yet; priorities are only used in Insights.'), 'warning');
-      return;
-    }
-    setPriorities(reply.includes('not set') ? [] : [...reply.matchAll(/(\d) [a-z]+/g)].map(m => Number(m[1])));
-    setPriorityStatus(reply.includes('not set') ? t('No priorities on the device yet.') : t('Showing the priorities stored on the device.'), reply.includes('not set') ? 'warning' : 'success');
-    insightsView.render();
-  }
-  
-  async function saveDevicePriorities() {
-    if (!isConnected) return;
-    const seq = connectionSeq;
-    const chosen = getPriorities();
-    const button = byId('prio-save-btn');
-    button.disabled = true;
-    try {
-      setPriorityStatus(t('Waiting for the device to finish what it is doing…'));
-      if (!(await waitForDeviceReady(seq))) {
-        if (seq === connectionSeq) setPriorityStatus(t('The device did not respond.'), 'danger');
-        return;
-      }
-      const reply = await request(
-        `$SET_PRIORITY${chosen.length ? `,${chosen.join(',')}` : ''}`,
-        (l) => l.startsWith('Priority:') || l.startsWith('SET_PRIORITY error') || l.includes('Unknown command: SET_PRIORITY'),
-        5000,
-      );
-      if (seq !== connectionSeq) return;
-      if (reply === null) setPriorityStatus(t('No answer to SET_PRIORITY.'), 'danger');
-      else if (reply.includes('Unknown command')) setPriorityStatus(t('This firmware has no Air Coach yet.'), 'warning');
-      else if (reply.startsWith('SET_PRIORITY error')) setPriorityStatus(t('The device rejected the priorities.'), 'danger');
-      else setPriorityStatus(t('Priorities saved at {time}.', { time: new Date().toLocaleTimeString(locale) }), 'success');
-    } finally {
-      button.disabled = !isConnected;
-    }
-  }
-  
-  /** Put a plan from a backup into the form ({ schedule: { weekday, weekend } in minutes, priorities }). */
+  /** Put a plan from a backup into the form ({ schedule: { weekday, weekend } in minutes }). */
   function applyPlan(plan) {
     if (plan.schedule) {
       for (const profile of SCHEDULE_PROFILES) {
@@ -1108,9 +1200,7 @@ document.addEventListener('DOMContentLoaded', () => {
       }
       renderScheduleVisuals();
     }
-    if (Array.isArray(plan.priorities)) setPriorities(plan.priorities);
   }
-  
   // ─── Device history ($DATA_DUMP) ────────────────────────────────────────────
   // Protocol: $DATA_DUMP[,<from seq>] answers
   //   DATA_BEGIN,<count>
@@ -1119,26 +1209,6 @@ document.addEventListener('DOMContentLoaded', () => {
   //   DATA_END,<sent>
   // Firmware without a data log answers "Data log: not available ..." or "Unknown command: DATA_DUMP".
   const HISTORY_IDLE_TIMEOUT_MS = 15000;
-  const POLLUTANT_NAMES = {
-    1: 'Clean air',
-    2: 'CO2 (moderate)', 3: 'VOC (moderate)', 4: 'PM2.5 (moderate)',
-    5: 'CO2 (high)', 6: 'VOC (high)', 7: 'PM2.5 (high)',
-  };
-  
-  function setHistoryStatus(text, kind = 'muted') {
-    historyStatus.className = `small mt-2 text-${kind}`;
-    historyStatus.textContent = text;
-  }
-  
-  function setHistoryProgress(percent, kind) {
-    historyProgressContainer.classList.toggle('d-none', percent === null);
-    if (percent === null) return;
-    historyProgress.style.width = `${percent}%`;
-    historyProgress.classList.toggle('bg-danger', kind === 'danger');
-    historyProgress.classList.toggle('bg-success', kind === 'success');
-    historyProgress.classList.toggle('progress-bar-animated', !kind);
-  }
-  
   // Returns true when the line belongs to the download
   function collectHistoryLine(line) {
     const dump = historyDump;
@@ -1186,39 +1256,6 @@ document.addEventListener('DOMContentLoaded', () => {
     dump.resolve({ error, columns: dump.columns, rows: dump.rows });
   }
   
-  function formatLocal(date) {
-    const pad = (n) => String(n).padStart(2, '0');
-    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ` +
-      `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
-  }
-  
-  // Turn the device's CSV rows into records, adding readable time and pollutant columns
-  function buildHistory(deviceColumns, rows) {
-    const columns = [];
-    for (const column of deviceColumns) {
-      columns.push(column);
-      if (column === 'time_utc') columns.push('time_iso_utc', 'time_local');
-      if (column === 'pollutant') columns.push('pollutant_name');
-    }
-    const records = rows.map((row) => {
-      const record = {};
-      deviceColumns.forEach((column, i) => {
-        const value = row[i] === undefined ? '' : row[i].trim();
-        record[column] = value !== '' && !Number.isNaN(Number(value)) ? Number(value) : value;
-      });
-      if ('time_utc' in record) {
-        const date = new Date(Number(record.time_utc) * 1000);
-        const valid = record.time_valid === undefined || Number(record.time_valid) === 1;
-        record.time_iso_utc = date.toISOString().replace('.000Z', 'Z');
-        record.time_local = valid ? formatLocal(date) : '';  // clock was not set when it was stored
-      }
-      if ('pollutant' in record) record.pollutant_name = POLLUTANT_NAMES[record.pollutant] || '';
-      // Same field order as the CSV columns
-      return Object.fromEntries(columns.map(column => [column, record[column]]));
-    });
-    return { columns, records };
-  }
-  
   /** Run $DATA_DUMP[,from] and collect the rows. Resolves { error, columns, rows }. */
   async function dumpHistory(fromSeq, onProgress) {
     const done = new Promise((resolve) => {
@@ -1237,7 +1274,7 @@ document.addEventListener('DOMContentLoaded', () => {
   /**
    * $DATA_STATUS -> "Data log: 432 records, 3 of 1024 KB used"
    *                 "  oldest #1  2026-10-15 19:16:06 UTC"   "  newest #432  2026-10-16 16:24:00 UTC"
-   * Resolves { count, oldest: { seq, time }, newest: { seq, time } } or { error }.
+   * Resolves { count, oldest: { seq, time }, newest: { seq, time }, usedKb, totalKb } or { error }.
    */
   async function readDataStatus() {
     const record = (which) => waitForLine((l) => l.startsWith(`  ${which} #`), 3000);
@@ -1252,12 +1289,14 @@ document.addEventListener('DOMContentLoaded', () => {
     if (head.includes('Unknown command')) return { error: t('This firmware does not store history yet. Update the firmware first.') };
     if (head.startsWith('Data log: not available')) return { error: t('This device has no data log (flash not available).') };
     const count = Number((/Data log: (\d+) records/.exec(head) || [])[1] || 0);
+    const kb = /(\d+) of (\d+) KB used/.exec(head);
+    const usage = kb ? { usedKb: Number(kb[1]), totalKb: Number(kb[2]) } : {};
     if (count === 0) {
       cancelLineWaiters();
-      return { count: 0 };
+      return { count: 0, ...usage };
     }
     const [oldest, newest] = (await Promise.all([oldestLine, newestLine])).map(parse);
-    return { count, oldest, newest };
+    return { count, oldest, newest, ...usage };
   }
   
   /**
@@ -1282,26 +1321,79 @@ document.addEventListener('DOMContentLoaded', () => {
     return parseCareLog(lines);
   }
   
-  // ─── History database and sync ──────────────────────────────────────────────
-  // Everything downloaded so far stays in a local database (src/history-db.js). A sync only asks
-  // the device for records newer than the last one stored, and nothing is ever removed: the data
-  // of a device that was erased or swapped stays, and its new records join it.
+  // ─── Archive and sync ───────────────────────────────────────────────────────
+  // Everything downloaded so far stays in the archive (src/history-db.js), in the folder the user
+  // chose. A sync only asks the device for records newer than the last one stored, and nothing is
+  // ever removed: the data of a device that was erased or swapped stays, and its new records join it.
   let knownPorts = [];             // the latest port list
-  let deviceList = [];             // [{ id, name, count }] from the database
+  let deviceList = [];             // [{ id, name, count, first, last, lastSeen, syncedAt }] from the archive
   let connectedDevice = null;      // { id, name } of the Odak connected now
   let deviceIdentified = Promise.resolve();
-  let viewedDevice = null;         // the device whose history Insights shows
-  let historyInfo = null;          // { count, lastSeq, syncedAt } of that history; null while empty
-  let deviceSamples = [];          // what Insights shows
+  let viewedDevice = null;         // the device the pages show
+  let historyInfo = null;          // { count, lastSeq, syncedAt } of that device; null while empty
+  let deviceSamples = [];
   let deviceCare = [];
+  let importedFile = null;         // name of an opened backup shown instead of the archive
   let historySync = null;          // sync in progress (promise)
   let lastSyncAt = 0;
+  let syncError = null;
   
-  /** Read a device's history into Insights; without `device`, the most recently seen one. */
+  const limitsView = new LimitsView(byId('limits-modal'));
+  byId('an-limits').addEventListener('click', () => openLimits(analysisView.metric));
+  const todayView = new TodayView({
+    metric: byId('today-metric'),
+    ranges: byId('today-ranges'),
+    custom: byId('today-custom'),
+    customStart: byId('custom-start'),
+    customEnd: byId('custom-end'),
+    customApply: byId('custom-apply'),
+    heroTitle: byId('hero-title'),
+    heroSub: byId('hero-sub'),
+    heroAvg: byId('hero-avg'),
+    heroMax: byId('hero-max'),
+    heroGood: byId('hero-good'),
+    charging: byId('today-charging'),
+    metrics: byId('today-metrics'),
+    coachText: byId('today-coach-text'),
+    coachCount: byId('today-coach-count'),
+    chartCanvas: byId('today-chart'),
+    chartNote: byId('today-chart-note'),
+  });
+  
+  const analysisView = new AnalysisView({
+    metric: byId('an-metric'),
+    prev: byId('an-prev'),
+    next: byId('an-next'),
+    title: byId('an-title'),
+    date: byId('an-date'),
+    today: byId('an-today'),
+    body: byId('an-body'),
+    assess: byId('an-assess'),
+    quick: byId('an-quick'),
+    quickRow: byId('an-quick-row'),
+    range: byId('an-range'),
+    nav: byId('an-nav'),
+    custom: byId('an-custom'),
+    from: byId('an-from'),
+    to: byId('an-to'),
+    parts: byId('an-parts'),
+    chartTitle: byId('an-chart-title'),
+    chartCanvas: byId('an-chart'),
+    caption: byId('an-caption'),
+    coach: byId('an-coach'),
+    coachCount: byId('an-coach-count'),
+    coachStats: byId('an-coach-stats'),
+    coachActions: byId('an-coach-actions'),
+    empty: byId('an-empty'),
+    emptyText: byId('an-empty-text'),
+    footer: byId('an-footer'),
+  }, getSchedule);
+  
+  /** Read a device's archive into the pages; without `device`, the most recently seen one. */
   async function loadDeviceHistory(device) {
-    const result = await window.api.loadHistory(device);
+    const result = await window.api.loadHistory(device ?? undefined);
     if (!result.success) {
-      addToCliOutput(t('Could not load the history cache: {error}', { error: result.error }), 'cli-warning');
+      displayError({ message: t('Could not open the archive'), details: result.error });
       return;
     }
     deviceList = result.devices;
@@ -1309,34 +1401,37 @@ document.addEventListener('DOMContentLoaded', () => {
     historyInfo = result.info;
     deviceSamples = result.series ? samplesFromSeries(result.series) : [];
     deviceCare = result.care;
-    const select = byId('ins-device');
-    const choices = deviceList.filter((d) => d.count > 0);
-    if (viewedDevice !== null && !choices.some((d) => d.id === viewedDevice)) choices.push({ id: viewedDevice, name: connectedDevice?.name });
-    select.replaceChildren(...choices.map((d) => new Option(deviceLabel(d.id, d.name), d.id)));
-    select.value = viewedDevice ?? '';
-    select.classList.toggle('d-none', choices.length < 2);
-    showDeviceHistory();
+    importedFile = null;
+    todayView.setData(deviceSamples, deviceCare);
+    analysisView.setData(deviceSamples, deviceCare);
+    renderShell();
+  }
+  
+  function setArchiveStatus(text, kind = 'muted') {
+    const el = byId('ar-status');
+    el.className = `status-line ${kind}`;
+    el.textContent = text;
   }
   
   /**
-   * Bring the database up to date with the device. `ui` = { status(text, kind), progress(percent|null, kind) }.
-   * Resolves { added, total } or { error }.
+   * Bring the archive up to date with the device. `ui` = { status(text, kind), progress(percent) }.
+   * Resolves { added, careAdded, total } or { error }.
    */
   function syncHistory(ui) {
     if (historySync) return historySync;
     historySync = (async () => {
       const seq = connectionSeq;
       try {
-        ui.progress(0);
         ui.status(t('Waiting for the device to finish what it is doing…'));
         if (!(await waitForDeviceReady(seq))) return { error: t('The device did not respond.') };
         
         const status = await readDataStatus();
+        await deviceIdentified;
+        const device = connectedDevice?.id ?? 'odak';
+        if (!status.error) deviceMemory.set(device, { ...status, readAt: Date.now() });
         if (status.error) return status;
         
         // Carry on from the last stored record, unless the device was erased
-        await deviceIdentified;
-        const device = connectedDevice?.id ?? 'odak';
         const start = await window.api.historySyncStart({ device, oldest: status.oldest ?? null });
         if (!start.success) return { error: start.error };
         let from = 0;
@@ -1352,7 +1447,7 @@ document.addEventListener('DOMContentLoaded', () => {
           if (dump.error) return { error: dump.error };
         }
         
-        // Air Coach log ($CARE_LOG): the device keeps the last 480 cards, the database keeps all.
+        // Air Coach log ($CARE_LOG): the device keeps the last 480 cards, the archive keeps all.
         // New cards, or cards whose answer / outcome changed since the last sync.
         const known = new Map(start.care.map(e => [`${e.t}|${e.action}`, `${e.answer}|${e.outcome}`]));
         const care = ((await readCareLog()) || []).filter(e => known.get(`${e.t}|${e.action}`) !== `${e.answer}|${e.outcome}`);
@@ -1365,210 +1460,410 @@ document.addEventListener('DOMContentLoaded', () => {
           lastSeq: status.count > 0 ? status.newest.seq : undefined,
           syncedAt: Date.now(),
         });
-        if (!saved.success) return { error: t('Could not save the history cache: {error}', { error: saved.error }) };
+        if (!saved.success) return { error: t('Could not save to the archive: {error}', { error: saved.error }) };
         lastSyncAt = Date.now();
-        await loadDeviceHistory(device);
+        const check = await window.api.verifyArchive(device);
+        if (check.success) integrity.set(device, check);
+        // Show the new data if this device is the one on screen (or nothing is)
+        if (!importedFile && (viewedDevice === null || viewedDevice === device || !viewedByUser || !deviceById(viewedDevice)?.count)) await loadDeviceHistory(device);
+        else await refreshDeviceList();
         return { added: saved.added, careAdded: care.length, total: historyInfo ? historyInfo.count : 0 };
       } catch (error) {
         finishHistoryDump(error.message);
         return { error: error.message };
-      } finally {
-        historySync = null;
       }
     })();
     return historySync;
   }
   
-  // Sidebar: download (sync) and save everything stored as CSV or JSON
-  async function downloadHistory() {
-    downloadHistoryBtn.disabled = true;
-    const ui = { status: setHistoryStatus, progress: setHistoryProgress };
-    try {
-      if (isConnected) {
-        const result = await syncHistory(ui);
-        if (result.error) {
-          setHistoryStatus(result.error, 'danger');
-          setHistoryProgress(100, 'danger');
-          return;
-        }
+  /** Sync now (menu, ⌘R / Ctrl+R, the buttons, after connecting and every few minutes). */
+  async function syncNow({ quiet = false } = {}) {
+    if (!isConnected) {
+      if (!quiet) {
+        setArchiveStatus(t('Connect Odak with USB to sync.'), 'warning');
+        if (currentPage !== 'archive') displayError({ message: t('Connect Odak with USB to sync.') });
       }
-      if (!historyInfo) {
-        setHistoryStatus(t('The device has no stored measurements yet.'), 'warning');
-        setHistoryProgress(null);
-        return;
-      }
-      
-      setHistoryProgress(100, 'success');
-      const stored = await window.api.exportHistory(viewedDevice);
-      if (!stored.success) {
-        setHistoryStatus(t('Could not save the file: {error}', { error: stored.error }), 'danger');
-        return;
-      }
-      const history = buildHistory(stored.columns, stored.rows);
-      const first = history.records[0];
-      const last = history.records[history.records.length - 1];
-      const range = first.time_local && last.time_local ? ` (${first.time_local} → ${last.time_local})` : '';
-      setHistoryStatus(t('{count} records{range}. Choose where to save…', { count: history.records.length, range }));
-      
-      const saved = await window.api.saveHistory(history);
-      if (saved.success) {
-        setHistoryStatus(t('Saved {count} records{range} to {file}', { count: history.records.length, range, file: saved.filePath }), 'success');
-        addToCliOutput(t('Device history saved to: {file}', { file: saved.filePath }), 'cli-info');
-      } else if (saved.canceled) {
-        setHistoryStatus(t('{count} records{range} ready, but not saved.', { count: history.records.length, range }), 'warning');
-      } else {
-        setHistoryStatus(t('Could not save the file: {error}', { error: saved.error }), 'danger');
-      }
-    } finally {
-      downloadHistoryBtn.disabled = !isConnected && !historyInfo;
+      return;
     }
-  }
-  
-  // ─── Insights tab ───────────────────────────────────────────────────────────
-  const insightsView = new InsightsView({
-    viewButtons: [...document.querySelectorAll('#insights [data-view]')],
-    prev: byId('ins-prev'),
-    next: byId('ins-next'),
-    today: byId('ins-today'),
-    date: byId('ins-date'),
-    dateBtn: byId('ins-date-btn'),
-    note: byId('ins-note'),
-    metric: byId('ins-metric'),
-    title: byId('ins-title'),
-    summary: byId('ins-summary'),
-    content: byId('ins-content'),
-    chartWrap: byId('ins-chart-wrap'),
-    chart: byId('ins-chart'),
-    coach: byId('ins-coach'),
-  }, getSchedule, getPriorities);
-  const insSyncBtn = byId('ins-sync-btn');
-  let insightsSource = 'device';   // 'device' (cache) or a file name
-  
-  function setInsightsStatus(text, kind = 'muted') {
-    const el = byId('ins-status');
-    el.className = `small mb-2 text-${kind}`;
-    el.textContent = text;
-  }
-  
-  function setInsightsProgress(percent, kind) {
-    byId('ins-progress-container').classList.toggle('d-none', percent === null || kind === 'success');
-    if (percent === null) return;
-    const bar = byId('ins-progress');
-    bar.style.width = `${percent}%`;
-    bar.classList.toggle('bg-danger', kind === 'danger');
-  }
-  
-  function describeData(samples, care, source) {
-    if (samples.length === 0) return source;
-    const day = (ms) => new Date(ms).toLocaleDateString(locale, { day: 'numeric', month: 'short', year: 'numeric' });
-    const coach = care.length ? ` · ${t('{count} coach suggestions', { count: care.length })}` : '';
-    return `${source} · ${t('{count} measurements', { count: samples.length.toLocaleString(locale) })}${coach} · ${day(samples[0].t)} – ${day(samples[samples.length - 1].t)}`;
-  }
-  
-  function showDeviceHistory() {
-    insightsSource = 'device';
-    const samples = deviceSamples;
-    const care = deviceCare;
-    const synced = historyInfo?.syncedAt ? t('synced {time}', { time: new Date(historyInfo.syncedAt).toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' }) }) : '';
-    byId('ins-data-info').textContent = samples.length ? describeData(samples, care, `${t('Device data')}${synced ? `, ${synced}` : ''}`) : '';
-    insightsView.setData(samples, care);
-    downloadHistoryBtn.disabled = !isConnected && !historyInfo;
-    byId('ins-export-btn').disabled = !historyInfo;
-  }
-  
-  async function syncInsights() {
-    insSyncBtn.disabled = true;
+    if (historySync) return historySync;
+    if (firmwareUpdating) return;
+    const buttons = [byId('today-sync'), byId('ar-sync')];
+    for (const b of buttons) b.disabled = true;
+    const sub = byId('sb-archive-sub');
+    const promise = syncHistory({
+      status: (text) => { setArchiveStatus(text); sub.textContent = text; },
+      progress: () => {},
+    });
+    renderSidebar();
     try {
-      const result = await syncHistory({ status: setInsightsStatus, progress: setInsightsProgress });
+      const result = await promise;
+      syncError = result.error || null;
       if (result.error) {
-        setInsightsStatus(result.error, 'danger');
-        setInsightsProgress(100, 'danger');
+        setArchiveStatus(result.error, 'danger');
       } else {
-        setInsightsProgress(null);
         const parts = [];
         if (result.added > 0) parts.push(t('{count} new measurements', { count: result.added.toLocaleString(locale) }));
         if (result.careAdded > 0) parts.push(t('{count} coach updates', { count: result.careAdded }));
-        setInsightsStatus(parts.length ? t('Downloaded {what}.', { what: parts.join(t(' and ')) }) : t('Up to date.'), 'success');
+        setArchiveStatus(parts.length ? t('Synced: {what}.', { what: parts.join(t(' and ')) }) : t('Up to date.'), 'success');
       }
     } finally {
-      insSyncBtn.disabled = !isConnected;
+      historySync = null;
+      for (const b of buttons) b.disabled = !isConnected;
+      renderShell();
     }
   }
   
-  /** Show an imported file (backup or history) in Insights; the device cache is not changed. */
-  function importText(text, fileName) {
+  // Keep syncing in the background while Odak is connected (the window may be hidden)
+  setInterval(() => {
+    if (isConnected && !historySync && !historyDump && !firmwareUpdating && Date.now() - lastSyncAt >= BACKGROUND_SYNC_MS - 5000) syncNow({ quiet: true });
+  }, 60 * 1000);
+  
+  /** Quitting: let a sync in progress finish (the main process waits a few seconds at most). */
+  async function prepareQuit() {
     try {
-      const data = parseImportFile(text, fileName);
-      const samples = samplesFromHistory(data.columns, data.rows);
-      if (samples.length === 0) {
-        setInsightsStatus(t('No measurements found in that file.'), 'warning');
-        return;
-      }
-      // A backup carries its owner's plan; use it while no device is connected
-      if (data.plan && !isConnected) applyPlan(data.plan);
-      insightsSource = fileName;
-      byId('ins-data-info').textContent = describeData(samples, data.care, t('Imported {file}', { file: fileName }));
-      setInsightsStatus(t(data.plan && !isConnected
-        ? 'Showing {file} with its plan. Click "Sync from device" to go back to your device\'s data.'
-        : 'Showing {file}. Click "Sync from device" to go back to your device\'s data.', { file: fileName }));
-      insightsView.setData(samples, data.care);
-    } catch (error) {
-      setInsightsStatus(t('Could not read the file: {error}', { error: error.message }), 'danger');
+      if (historySync) await historySync;
+    } finally {
+      window.api.quitReady();
     }
   }
   
-  async function openHistoryFile() {
-    const result = await window.api.openHistoryFile();
-    if (!result.success) {
-      if (!result.canceled) setInsightsStatus(t('Could not open the file: {error}', { error: result.error }), 'danger');
+  // ─── Today ──────────────────────────────────────────────────────────────────
+  function viewedName() {
+    if (importedFile) return importedFile;
+    const known = deviceById(viewedDevice);
+    const name = known?.name ?? (connectedDevice?.id === viewedDevice ? connectedDevice.name : null);
+    return deviceLabel(viewedDevice, name);
+  }
+  
+  function renderToday() {
+    const live = isConnected && !!connectedDevice && connectedDevice.id === viewedDevice && !importedFile;
+    const name = viewedName();
+    const last = deviceSamples.length ? deviceSamples[deviceSamples.length - 1] : null;
+    byId('today-sub').textContent = viewedDevice === null && !importedFile
+      ? t('No Odak yet')
+      : live ? t('{name} · live, connected with USB', { name })
+        : last ? t('{name} · last measurement {when}', { name, when: relativeTime(last.t) }) : name;
+    byId('today-sync').disabled = !isConnected || !!historySync;
+    byId('today-export').disabled = !historyInfo;
+    
+    // Another Odak is plugged in than the one shown
+    const other = isConnected && connectedDevice && connectedDevice.id !== viewedDevice;
+    byId('today-banner').classList.toggle('d-none', !other);
+    if (other) {
+      const connectedName = deviceLabel(connectedDevice.id, connectedDevice.name);
+      byId('today-banner-text').textContent = t('{connected} is connected. You are looking at {viewed}.', { connected: connectedName, viewed: name });
+      byId('today-banner-switch').textContent = t('Show {name}', { name: connectedName });
+    }
+    
+    // Today is about the air now: without a live Odak, point to the archive
+    byId('today-live').classList.toggle('d-none', !live);
+    byId('today-offline').classList.toggle('d-none', live);
+    if (!live) {
+      const anyData = deviceSamples.length > 0;
+      byId('offline-actions').classList.toggle('d-none', !anyData);
+      if (importedFile) {
+        byId('offline-title').textContent = t('Showing {file}', { file: importedFile });
+        byId('offline-text').textContent = t('An opened backup has no live readings. See its days in Analyses.');
+      } else if (!anyData) {
+        byId('offline-title').textContent = t('Connect Odak with USB');
+        byId('offline-text').textContent = t('The app copies everything Odak has measured into your archive and shows the air live while it is connected.');
+      } else {
+        byId('offline-title').textContent = t('{name} is not connected', { name });
+        const synced = deviceById(viewedDevice)?.syncedAt;
+        byId('offline-text').textContent = sentences(synced && t('Last synced {when}.', { when: relativeTime(synced) }), t('Its measurements are safe in the archive. Plug it in with USB to see the air now.'));
+      }
+    } else {
+      todayView.render();
+    }
+  }
+  
+  // ─── Archive page ───────────────────────────────────────────────────────────
+  function formatBytes(bytes) {
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toLocaleString(locale, { maximumFractionDigits: 0 })} KB`;
+    return `${(bytes / 1024 / 1024).toLocaleString(locale, { maximumFractionDigits: 1 })} MB`;
+  }
+  
+  const dateOf = (seconds) => (seconds ? new Date(seconds * 1000).toLocaleDateString(locale, { day: 'numeric', month: 'short', year: 'numeric' }) : '—');
+  
+  function factLine(text, ok) {
+    const span = document.createElement('span');
+    span.innerHTML = ok === null
+      ? '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#5F5E58" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/></svg>'
+      : ok
+        ? '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#1E5A38" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="5 12 10 17 19 7"/></svg>'
+        : '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#7A4A00" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><line x1="12" y1="7" x2="12" y2="13"/><circle cx="12" cy="17" r="0.6"/></svg>';
+    span.append(text);
+    return span;
+  }
+  
+  let archiveRender = 0;
+  async function renderArchive() {
+    const run = ++archiveRender;
+    byId('ar-sync').disabled = !isConnected || !!historySync;
+    byId('ar-reveal').textContent = platform === 'mac' ? t('Show in Finder') : t('Show in folder');
+    byId('ar-intro').textContent = t('Everything your Odaks have measured is kept here, on this computer, in a folder you choose. Odak itself overwrites its oldest records when its memory is full; the archive keeps them.');
+    const stats = await window.api.archiveStats();
+    if (run !== archiveRender) return;
+    if (!stats.success) {
+      setArchiveStatus(t('Could not open the archive: {error}', { error: stats.error }), 'danger');
       return;
     }
-    importText(result.content, result.filePath.split(/[\\/]/).pop());
+    
+    // Location
+    byId('ar-path').textContent = stats.dir;
+    const facts = [factLine(t('{size} · a plain SQLite file anyone can open', { size: formatBytes(stats.bytes) }), null)];
+    if (stats.backup?.kind === 'onedrive') facts.push(factLine(stats.backup.inside ? t('Inside OneDrive: copied to the cloud too') : t('Not inside OneDrive or another synced folder'), stats.backup.inside));
+    byId('ar-facts').replaceChildren(...facts);
+    
+    // Integrity of the device shown
+    const device = stats.devices.find((d) => d.id === viewedDevice);
+    const check = integrity.get(viewedDevice);
+    const badge = byId('ar-integrity-badge');
+    if (!device || !device.count) {
+      badge.className = 'pill info';
+      badge.textContent = t('Nothing to check yet');
+    } else if (check && !check.ok) {
+      badge.className = 'pill high';
+      badge.textContent = t('Could not verify · sync again');
+    } else if (check) {
+      badge.className = 'pill good';
+      badge.textContent = t('No damage');
+    } else if (verifyFailed.has(viewedDevice)) {
+      badge.className = 'pill info';
+      badge.textContent = t('Not checked yet');
+    } else {
+      badge.className = 'pill info';
+      badge.textContent = t('Checking…');
+      // First look at this device's archive: check it now, quietly (once; "Check now" tries again)
+      if (!verifying.has(viewedDevice)) {
+        const device = viewedDevice;
+        verifying.add(device);
+        verifyArchive(device).finally(() => {
+          verifying.delete(device);
+          if (!integrity.has(device)) verifyFailed.add(device);
+          if (currentPage === 'archive') renderArchive();
+        });
+      }
+    }
+    const digest = check?.digest || device?.integrity?.digest || '';
+    const rows = [
+      [t('Device'), viewedName()],
+      [t('Records'), device ? device.count.toLocaleString(locale) : '0'],
+      [t('Fingerprint'), digest ? `sha256:${digest.slice(0, 16)}…` : '—'],
+      [t('File'), check ? (check.fileOk ? t('Intact') : t('Damaged')) : t('Not checked yet')],
+      [t('Last check'), check ? relativeTime(check.checkedAt) : '—'],
+    ];
+    const kv = byId('ar-integrity');
+    kv.replaceChildren(...rows.flatMap(([k, v]) => {
+      const dt = document.createElement('dt'); dt.textContent = k;
+      const dd = document.createElement('dd'); dd.textContent = v;
+      if (k === t('Fingerprint')) dd.className = 'mono';
+      return [dt, dd];
+    }));
+    byId('ar-verify').disabled = !device || !device.count;
+    
+    // Odak's memory (read at the last sync)
+    const memory = deviceMemory.get(viewedDevice);
+    byId('ar-memory-device').textContent = viewedName();
+    const bar = byId('ar-memory-bar');
+    if (!memory || !memory.totalKb) {
+      bar.style.width = '0';
+      byId('ar-memory-left').textContent = t('Connect Odak and sync to read its memory.');
+      byId('ar-memory-right').textContent = '';
+    } else {
+      const share = Math.min(1, memory.usedKb / memory.totalKb);
+      bar.style.width = `${(share * 100).toFixed(1)}%`;
+      byId('ar-memory-meter').setAttribute('aria-label', t('{used} of {total} KB used', { used: memory.usedKb, total: memory.totalKb }));
+      byId('ar-memory-left').textContent = t('{used} of {total} KB used · {count} records', { used: memory.usedKb.toLocaleString(locale), total: memory.totalKb.toLocaleString(locale), count: (memory.count || 0).toLocaleString(locale) });
+      const lastSeq = historyInfo?.lastSeq ?? -1;
+      const behind = memory.newest ? Math.max(0, memory.newest.seq - lastSeq) : 0;
+      byId('ar-memory-right').textContent = behind ? t('{count} records not in the archive yet', { count: behind.toLocaleString(locale) }) : t('All in the archive');
+    }
+    
+    // Devices
+    const list = stats.devices.filter((d) => d.count > 0 || d.id === connectedDevice?.id);
+    const table = byId('ar-devices');
+    if (!list.length) {
+      table.innerHTML = `<span class="empty-row">${t('No devices yet. Connect Odak with USB.')}</span>`;
+    } else {
+      table.replaceChildren(...list.map((d) => {
+        const row = document.createElement('div');
+        row.innerHTML = '<span class="dev-name"><input class="input-ml" maxlength="40"></span><span></span><span></span><span></span><button type="button" class="link-btn"></button>';
+        const input = row.querySelector('input');
+        input.value = d.name || '';
+        input.placeholder = deviceLabel(d.id, null);
+        input.setAttribute('aria-label', t('Name of {name}', { name: deviceLabel(d.id, d.name) }));
+        input.addEventListener('change', () => renameDevice(d.id, input.value));
+        input.addEventListener('keydown', (event) => { if (event.key === 'Enter') input.blur(); });
+        const cells = row.querySelectorAll('span:not(.dev-name)');
+        cells[0].textContent = t('{count} records', { count: d.count.toLocaleString(locale) });
+        cells[1].textContent = d.count ? `${dateOf(d.first)} – ${dateOf(d.last)}` : '—';
+        cells[2].textContent = isConnected && d.id === connectedDevice?.id ? t('Connected') : d.syncedAt ? t('Synced {when}', { when: relativeTime(d.syncedAt) }) : '—';
+        const show = row.querySelector('button');
+        show.textContent = d.id === viewedDevice ? t('Shown') : t('Show');
+        show.disabled = d.id === viewedDevice;
+        show.addEventListener('click', () => selectDevice(d.id));
+        // Remove: not while it is plugged in (it would sync straight back)
+        const remove = document.createElement('button');
+        remove.type = 'button';
+        remove.className = 'link-btn danger';
+        remove.textContent = t('Remove');
+        const plugged = isConnected && d.id === connectedDevice?.id;
+        remove.disabled = plugged;
+        remove.title = plugged ? t('Unplug it to remove it') : '';
+        remove.setAttribute('aria-label', t('Remove {name}', { name: deviceLabel(d.id, d.name) }));
+        remove.addEventListener('click', () => removeDevice(d));
+        row.append(remove);
+        return row;
+      }));
+    }
+    
+    // What an export's manifest looks like
+    const preview = {
+      schema: 'odak.measurements/1',
+      device: viewedDevice || null,
+      name: device?.name || null,
+      rows: device?.count || 0,
+      time_range: device?.count ? [new Date(device.first * 1000).toISOString(), new Date(device.last * 1000).toISOString()] : null,
+      units: { co2_ppm: 'ppm', pm25: 'ug/m3', voc_index: 'index', temp_c: 'C', hum_pct: '%' },
+      archive_digest: digest ? `sha256:${digest.slice(0, 16)}…` : null,
+    };
+    byId('ar-manifest').textContent = `manifest.json\n${JSON.stringify(preview, null, 2)}`;
+    byId('ar-export').disabled = !device || !device.count;
   }
   
-  // Drop a backup or history file anywhere on the Insights tab
-  function setupDropImport() {
-    const pane = byId('insights');
-    const hint = byId('ins-drop');
-    let depth = 0;
-    pane.addEventListener('dragenter', (e) => { e.preventDefault(); depth++; hint.classList.remove('d-none'); });
-    pane.addEventListener('dragover', (e) => e.preventDefault());
-    pane.addEventListener('dragleave', () => { if (--depth <= 0) { depth = 0; hint.classList.add('d-none'); } });
-    pane.addEventListener('drop', async (e) => {
-      e.preventDefault();
-      depth = 0;
-      hint.classList.add('d-none');
-      const file = e.dataTransfer.files[0];
-      if (!file) return;
-      if (!/\.(csv|json)$/i.test(file.name)) {
-        setInsightsStatus(t('Drop an Odak backup (.json) or a history file (.csv / .json).'), 'warning');
-        return;
-      }
-      importText(await file.text(), file.name);
+  async function verifyArchive(device, { show = false } = {}) {
+    if (device === null || device === undefined) return;
+    const result = await window.api.verifyArchive(device);
+    if (!result.success) {
+      setArchiveStatus(t('Could not check the archive: {error}', { error: result.error }), 'danger');
+      return;
+    }
+    integrity.set(device, result);
+    verifyFailed.delete(device);
+    if (show) setArchiveStatus(result.ok ? t('Checked {count} records: no damage found.', { count: result.rows.toLocaleString(locale) }) : t('The archive does not match its fingerprint. Sync again to repair it.'), result.ok ? 'success' : 'danger');
+    renderShell();
+  }
+  
+  async function changeArchiveFolder() {
+    const result = await window.api.chooseArchive();
+    if (!result.success) {
+      if (!result.canceled) setArchiveStatus(t('Could not use that folder: {error}', { error: result.error }), 'danger');
+      return;
+    }
+    integrity.clear();
+    setArchiveStatus(result.mode === 'moved' ? t('Archive moved to {dir}.', { dir: result.dir }) : t('Now using the archive in {dir}.', { dir: result.dir }), 'success');
+    await loadDeviceHistory(viewedDevice ?? undefined);
+  }
+  
+  /** Export the device shown: CSV with a manifest beside it, or an Odak backup (.json). */
+  async function exportArchive(format) {
+    if (!historyInfo) {
+      displayError({ message: t('Nothing to export yet.') });
+      return;
+    }
+    if (format === 'backup') return exportBackup();
+    const result = await window.api.exportArchive({
+      device: viewedDevice,
+      name: deviceById(viewedDevice)?.name || null,
+      firmware: fw.version && connectedDevice?.id === viewedDevice ? fw.version : null,
+      board: fw.board && connectedDevice?.id === viewedDevice ? fw.board : null,
     });
+    if (result.success) setArchiveStatus(t('Exported {count} records to {file}, with its manifest beside it.', { count: result.rows.toLocaleString(locale), file: result.filePath }), 'success');
+    else if (!result.canceled) setArchiveStatus(t('Could not export: {error}', { error: result.error }), 'danger');
+    if (!result.canceled && currentPage !== 'archive' && !result.success) displayError({ message: t('Could not export'), details: result.error });
   }
   
   // A single file with everything: measurements, coach log and the plan
   async function exportBackup() {
-    if (!historyInfo) return;
     const stored = await window.api.exportHistory(viewedDevice);
     if (!stored.success) {
-      setInsightsStatus(t('Could not save the backup: {error}', { error: stored.error }), 'danger');
+      setArchiveStatus(t('Could not save the backup: {error}', { error: stored.error }), 'danger');
       return;
     }
     const backup = {
       format: 'odak-backup',
       version: 1,
       exportedAt: new Date().toISOString(),
-      app: `Mountain Labs ${infoFirmware.textContent && infoFirmware.textContent.startsWith('v') ? `(firmware ${infoFirmware.textContent})` : ''}`.trim(),
-      plan: { schedule: getSchedule(), priorities: getPriorities() },
+      device: { id: viewedDevice, name: deviceById(viewedDevice)?.name || null },
+      app: 'Mountain Labs',
+      plan: { schedule: getSchedule() },
       columns: stored.columns,
       rows: stored.rows,
       care: stored.care,
     };
     const result = await window.api.saveBackup(backup);
-    if (result.success) setInsightsStatus(t('Backup saved to {file}', { file: result.filePath }), 'success');
-    else if (!result.canceled) setInsightsStatus(t('Could not save the backup: {error}', { error: result.error }), 'danger');
+    if (result.success) setArchiveStatus(t('Backup saved to {file}', { file: result.filePath }), 'success');
+    else if (!result.canceled) setArchiveStatus(t('Could not save the backup: {error}', { error: result.error }), 'danger');
+  }
+  
+  /** Show an opened file (backup or history) in Today and Analyses; the archive is not changed. */
+  function importText(text, fileName) {
+    try {
+      const data = parseImportFile(text, fileName);
+      const samples = samplesFromHistory(data.columns, data.rows);
+      if (samples.length === 0) {
+        setArchiveStatus(t('No measurements found in that file.'), 'warning');
+        return;
+      }
+      // A backup carries its owner's plan; use it while no device is connected
+      if (data.plan && !isConnected) applyPlan(data.plan);
+      importedFile = fileName;
+      todayView.setData(samples, data.care);
+      analysisView.setData(samples, data.care);
+      setArchiveStatus(t('Showing {file} in Analyses. Pick a device in the sidebar to go back to the archive.', { file: fileName }), 'success');
+      renderShell();
+      showPage('analyses');
+    } catch (error) {
+      setArchiveStatus(t('Could not read the file: {error}', { error: error.message }), 'danger');
+    }
+  }
+  
+  async function openHistoryFile() {
+    const result = await window.api.openHistoryFile();
+    if (!result.success) {
+      if (!result.canceled) setArchiveStatus(t('Could not open the file: {error}', { error: result.error }), 'danger');
+      return;
+    }
+    importText(result.content, result.filePath.split(/[\\/]/).pop());
+  }
+  
+  // Drop a backup or history file anywhere on the Archive page
+  function setupDropImport() {
+    const pane = byId('page-archive');
+    pane.addEventListener('dragover', (e) => e.preventDefault());
+    pane.addEventListener('drop', async (e) => {
+      e.preventDefault();
+      const file = e.dataTransfer.files[0];
+      if (!file) return;
+      if (!/\.(csv|json)$/i.test(file.name)) {
+        setArchiveStatus(t('Drop an Odak backup (.json) or a history file (.csv / .json).'), 'warning');
+        return;
+      }
+      importText(await file.text(), file.name);
+    });
+  }
+  
+  // ─── Device page ────────────────────────────────────────────────────────────
+  function renderDevicePage() {
+    const id = viewedDevice;
+    const live = isConnected && connectedDevice?.id === id;
+    const name = viewedName();
+    const known = deviceById(id);
+    byId('dev-sub').textContent = live
+      ? t('{name} · connected with USB', { name })
+      : id === null ? t('Connect Odak with USB to set it up.') : t('{name} · not connected; settings can be changed while it is plugged in', { name });
+    const input = byId('dev-name');
+    input.disabled = id === null || id === '';
+    if (document.activeElement !== input) input.value = known?.name || (live ? connectedDevice.name || '' : '');
+    input.placeholder = deviceLabel(id, null);
+    byId('dev-name-hint').textContent = t('Shown in the sidebar and in exports. Without a name: {name}.', { name: deviceLabel(id, null) });
+    byId('dev-serial').textContent = id && id !== 'odak' ? id : '—';
+    byId('dev-board').textContent = live && fw.board ? (fw.board === 'v1' ? 'v1.x' : 'v2.x') : '—';
+    if (!live) infoBatteryV.textContent = '—';
+    renderDeviceSettings();
+    renderFirmware();
   }
   
   // CLI Interface Functions
@@ -1709,31 +2004,27 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
   
+  /** A live reading (one JSON line every measurement) for Today, while the shown device is the connected one. */
   function updateSensorReadings(data) {
-    // Skip missing or non-numeric values instead of failing on .toFixed()
-    const show = (statEl, chartKey, value, format) => {
-      if (value === undefined || value === null || Number.isNaN(Number(value))) return;
-      statEl.textContent = format(Number(value));
-      addDataPoint(chartKey, Number(value));
-    };
-    
-    show(statTemp, 'temperature', data.temperature, (v) => `${v.toFixed(1)} °C`);
-    show(statHumidity, 'humidity', data.humidity, (v) => `${v.toFixed(1)} %`);
-    show(statCo2, 'co2', data.co2, (v) => `${v.toFixed(0)} ppm`);
-    show(statVoc, 'voc', data.voc, (v) => `${v.toFixed(0)} index`);
-    show(statPm1, 'pm1', data.pm1, (v) => `${v.toFixed(1)} µg/m³`);
-    show(statPm25, 'pm25', data['pm2.5'], (v) => `${v.toFixed(1)} µg/m³`);
-    show(statPm10, 'pm10', data.pm10, (v) => `${v.toFixed(1)} µg/m³`);
-    show(statAqi, 'aqi', data.aqi, (v) => `${v.toFixed(0)}`);
-    show(statPressure, 'pressure', data.pressure, (v) => `${v.toFixed(1)} hPa`);
-    show(statElevation, 'elevation', data.elevation, (v) => `${v.toFixed(1)} m`);
-    show(statBattery, 'battery', data.battery, (v) => `${v.toFixed(1)} %`);
-    if (data.batteryV !== undefined && !Number.isNaN(Number(data.batteryV))) {
-      infoBatteryV.textContent = `${Number(data.batteryV).toFixed(2)} V`;
-    }
-    
-    // Update all charts with the new data
-    updateCharts();
+    const n = (v) => (v === undefined || v === null || Number.isNaN(Number(v)) ? NaN : Number(v));
+    if (Number.isFinite(n(data.batteryV))) infoBatteryV.textContent = `${n(data.batteryV).toFixed(2)} V`;
+    if (!connectedDevice || connectedDevice.id !== viewedDevice || importedFile) return;
+    todayView.setLive({
+      t: Date.now(),
+      co2: n(data.co2),
+      pm1: n(data.pm1),
+      pm25: n(data['pm2.5']),
+      pm10: n(data.pm10),
+      voc: n(data.voc),
+      temp: n(data.temperature),
+      hum: n(data.humidity),
+      pressure: n(data.pressure),
+      elevation: n(data.elevation),
+      aqi: n(data.aqi),
+      battery: n(data.battery),
+      charging: data.charging === true || data.charging === 1,
+    });
+    if (currentPage === 'today') renderToday();
   }
   
   // Data Logging Functions
@@ -1793,7 +2084,7 @@ document.addEventListener('DOMContentLoaded', () => {
   
   /** Release notes in the interface language when the firmware list has them (notes_tr). */
   function releaseNotes(entry) {
-    return (lang === 'tr' && entry.notesTr) || entry.notes || '';
+    return (lang === 'tr' && entry.notesTr) || (lang === 'de' && entry.notesDe) || entry.notes || '';
   }
   
   function chosenBoard() {
@@ -1836,16 +2127,19 @@ document.addEventListener('DOMContentLoaded', () => {
   
   function setFirmwareState(icon, text, kind) {
     const state = byId('fw-state');
-    state.className = `fw-cell fw-state ${kind || ''}`;
+    state.className = `fw-state ${kind || ''}`;
     state.querySelector('i').className = `bi ${icon}`;
     byId('fw-state-text').textContent = text;
+    const badge = byId('fw-badge');
+    badge.className = `pill ${kind === 'ok' ? 'good' : kind === 'update' ? 'mid' : kind === 'warn' ? 'high' : 'info'}`;
+    badge.textContent = kind === 'ok' ? t('Up to date') : kind === 'update' ? t('Update available') : kind === 'warn' ? t('Check') : '';
   }
   
   /** Redraw the Firmware tab from what we know. Returns the update on offer, if any. */
   function renderFirmware() {
     const board = targetBoard();
     const entry = board && fw.boards ? fw.boards[board] : null;
-    const boardName = (b) => (b === 'v1' ? t('v1 · original board') : b === 'v2' ? t('v2 · new board') : b);
+    const boardName = (b) => (b === 'v1' || b === 'v2' ? `${b}.x` : b);
   
     // Your Odak
     if (!isConnected && fw.readState === 'none') {
@@ -1864,7 +2158,7 @@ document.addEventListener('DOMContentLoaded', () => {
   
     // Latest firmware
     byId('fw-latest').textContent = entry ? `v${entry.version}` : '—';
-    byId('fw-latest-date').textContent = entry && entry.date ? t('Released {date}', { date: entry.date }) : (board && fw.boards && !entry ? t('None published for {board}', { board }) : '');
+    byId('fw-latest-date').textContent = entry && entry.date ? t('Released {date}', { date: entry.date }) : (board && fw.boards && !entry ? t('None published for {board}', { board: boardName(board) }) : '');
     const notes = byId('fw-notes');
     const notesText = entry ? releaseNotes(entry) : '';
     notes.classList.toggle('d-none', !notesText);
@@ -1883,7 +2177,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const install = byId('fw-install');
     const note = byId('fw-install-note');
     let offer = null;
-    install.className = 'btn btn-primary';
+    install.className = 'btn-ml primary';
     if (fw.busy) {
       install.disabled = true;
       return null;
@@ -1909,7 +2203,7 @@ document.addEventListener('DOMContentLoaded', () => {
       return null;
     }
     if (!entry) {
-      setFirmwareState('bi-dash-circle', t('No firmware published for board {board} yet', { board }), '');
+      setFirmwareState('bi-dash-circle', t('No firmware published for board {board} yet', { board: boardName(board) }), '');
       install.disabled = true;
       note.textContent = '';
       return null;
@@ -1925,12 +2219,12 @@ document.addEventListener('DOMContentLoaded', () => {
         offer = entry;
       } else {
         setFirmwareState('bi-check-circle-fill', t('Up to date (v{version})', { version: fw.version }), 'ok');
-        install.className = 'btn btn-outline-secondary';
+        install.className = 'btn-ml';
         byId('fw-install-text').textContent = t('Reinstall v{version}', { version: entry.version });
         note.textContent = t('Only needed if Odak misbehaves.');
       }
     } else {
-      setFirmwareState('bi-info-circle', t('Ready to install v{version} for board {board}', { version: entry.version, board }), 'update');
+      setFirmwareState('bi-info-circle', t('Ready to install v{version} for board {board}', { version: entry.version, board: boardName(board) }), 'update');
       byId('fw-install-text').textContent = t('Install v{version}', { version: entry.version });
       note.textContent = isConnected ? '' : t('Connect Odak first so the app can restart it into update mode. Only if it no longer connects: hold BOOTSEL while plugging it in.');
     }
@@ -1961,9 +2255,10 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!entry || fw.busy) return;
     fw.busy = true;
     renderFirmware();
+    // Copy what Odak has not handed over yet before the flash restarts it
+    if (isConnected) await syncNow({ quiet: true });
     updateProgressContainer.classList.remove('d-none');
-    updateProgress.classList.add('progress-bar-animated');
-    updateProgress.classList.remove('bg-danger', 'bg-success');
+    updateProgressContainer.classList.remove('danger');
     updateProgress.style.width = '0%';
     updateStatus.innerHTML = `<div class="alert alert-info">${t('Downloading firmware v{version}…', { version: entry.version })}</div>`;
     const stop = window.api.onFirmwareDownloadProgress(({ received, total }) => {
@@ -1973,8 +2268,7 @@ document.addEventListener('DOMContentLoaded', () => {
     try {
       const result = await window.api.downloadFirmware(board);
       if (!result.success) {
-        updateProgress.classList.remove('progress-bar-animated');
-        updateProgress.classList.add('bg-danger');
+                updateProgressContainer.classList.add('danger');
         updateProgress.style.width = '100%';
         updateStatus.innerHTML = '';
         const alert = document.createElement('div');
@@ -2026,8 +2320,7 @@ document.addEventListener('DOMContentLoaded', () => {
     
     try {
       updateFirmwareBtn.disabled = true;
-      updateProgress.classList.add('progress-bar-animated');
-      updateProgress.classList.remove('bg-danger', 'bg-success');
+      updateProgressContainer.classList.remove('danger');
       updateProgressContainer.classList.remove('d-none');
       updateProgress.style.width = '40%';
       updateStatus.innerHTML = `<div class="alert alert-info">${t('Installing {label}…', { label })}</div>`;
@@ -2049,15 +2342,12 @@ document.addEventListener('DOMContentLoaded', () => {
       
       if (result.success) {
         updateProgress.style.width = '100%';
-        updateProgress.classList.remove('progress-bar-animated');
-        updateProgress.classList.add('bg-success');
-        updateStatus.innerHTML = wasConnected
+                        updateStatus.innerHTML = wasConnected
           ? `<div class="alert alert-success">${t('Installed {label}. Odak is restarting; the app reconnects by itself.', { label })}</div>`
           : `<div class="alert alert-success">${t('Installed {label}.', { label })}</div>`;
       } else {
         updateProgress.style.width = '100%';
-        updateProgress.classList.remove('progress-bar-animated');
-        updateProgress.classList.add('bg-danger');
+                updateProgressContainer.classList.add('danger');
         updateStatus.innerHTML = '';
         const alert = document.createElement('div');
         alert.className = 'alert alert-danger fw-error';
@@ -2066,8 +2356,7 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     } catch (error) {
       updateProgress.style.width = '100%';
-      updateProgress.classList.remove('progress-bar-animated');
-      updateProgress.classList.add('bg-danger');
+            updateProgressContainer.classList.add('danger');
       updateStatus.innerHTML = `<div class="alert alert-danger">${t('Error: {message}', { message: error.message })}</div>`;
       displayError({ message: t('Firmware update error'), details: error.message });
     } finally {
@@ -2106,12 +2395,10 @@ document.addEventListener('DOMContentLoaded', () => {
       case 'done':
         show('success');
         updateProgress.style.width = '100%';
-        updateProgress.classList.remove('progress-bar-animated');
-        break;
+                break;
       case 'error':
         show('danger');
-        updateProgress.classList.remove('progress-bar-animated');
-        updateProgress.classList.add('bg-danger');
+                updateProgressContainer.classList.add('danger');
         break;
       default:
         if (line === '.') {
@@ -2125,662 +2412,14 @@ document.addEventListener('DOMContentLoaded', () => {
   }
   
   // Chart Functions
-  function initCharts() {
-    // Chart.js global defaults
-    Chart.defaults.locale = locale;
-    Chart.defaults.font.family = "'Inter', sans-serif";
-    Chart.defaults.font.size = 12;
-    Chart.defaults.color = '#495057';
-    Chart.defaults.plugins.tooltip.backgroundColor = 'rgba(0, 0, 0, 0.7)';
-    Chart.defaults.plugins.tooltip.padding = 10;
-    Chart.defaults.plugins.tooltip.cornerRadius = 6;
-    Chart.defaults.plugins.tooltip.titleFont = { weight: 'bold', size: 13 };
-    Chart.defaults.plugins.title.display = true;
-    Chart.defaults.plugins.title.font = { weight: 'bold', size: 14 };
-    
-    // Temperature and Humidity Chart
-    const tempHumCtx = document.getElementById('tempHumChart');
-    charts.tempHum = new Chart(tempHumCtx, {
-      type: 'line',
-      data: {
-        datasets: [
-          {
-            label: t('Temperature (°C)'),
-            borderColor: 'rgb(220, 53, 69)', // Danger/red - matching stat card
-            backgroundColor: 'rgba(220, 53, 69, 0.1)',
-            borderWidth: 2,
-            pointRadius: 3,
-            pointHoverRadius: 5,
-            tension: 0.2,
-            data: [],
-            yAxisID: 'y'
-          },
-          {
-            label: t('Humidity (%)'),
-            borderColor: 'rgb(13, 110, 253)', // Primary/blue - matching stat card
-            backgroundColor: 'rgba(13, 110, 253, 0.1)',
-            borderWidth: 2,
-            pointRadius: 3,
-            pointHoverRadius: 5,
-            tension: 0.2,
-            data: [],
-            yAxisID: 'y1'
-          }
-        ]
-      },
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        interaction: {
-          mode: 'index',
-          intersect: false,
-        },
-        plugins: {
-          title: {
-            text: t('Temperature & Humidity')
-          }
-        },
-        scales: {
-          x: {
-            type: 'time',
-            time: {
-              unit: 'minute',
-              tooltipFormat: 'HH:mm:ss',
-              displayFormats: {
-                minute: 'HH:mm'
-              }
-            },
-            title: {
-              display: true,
-              text: t('Time')
-            }
-          },
-          y: {
-            title: {
-              display: true,
-              text: t('Temperature (°C)')
-            },
-            position: 'left',
-            suggestedMin: 10,
-            suggestedMax: 40
-          },
-          y1: {
-            title: {
-              display: true,
-              text: t('Humidity (%)')
-            },
-            position: 'right',
-            grid: {
-              drawOnChartArea: false
-            },
-            suggestedMin: 0,
-            suggestedMax: 100
-          }
-        }
-      }
-    });
-
-    // CO2 Chart
-    const co2Ctx = document.getElementById('co2Chart');
-    charts.co2Voc = new Chart(co2Ctx, {
-      type: 'line',
-      data: {
-        datasets: [
-          {
-            label: t('CO2 (ppm)'),
-            borderColor: 'rgb(255, 152, 0)', // Amber - matching stat card
-            backgroundColor: 'rgba(255, 152, 0, 0.1)',
-            borderWidth: 2,
-            pointRadius: 3,
-            pointHoverRadius: 5,
-            tension: 0.2,
-            data: [],
-            yAxisID: 'y'
-          }
-        ]
-      },
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        interaction: {
-          mode: 'index',
-          intersect: false,
-        },
-        plugins: {
-          title: {
-            text: t('CO2 Level')
-          }
-        },
-        scales: {
-          x: {
-            type: 'time',
-            time: {
-              unit: 'minute',
-              tooltipFormat: 'HH:mm:ss',
-              displayFormats: {
-                minute: 'HH:mm'
-              }
-            },
-            title: {
-              display: true,
-              text: t('Time')
-            }
-          },
-          y: {
-            title: {
-              display: true,
-              text: t('CO2 (ppm)')
-            },
-            position: 'left'
-          }
-        }
-      }
-    });
-
-    // VOC Chart with updated consistent styling
-    const vocCtx = document.getElementById('vocChart');
-    charts.voc = new Chart(vocCtx, {
-      type: 'line',
-      data: {
-        datasets: [
-          {
-            label: t('VOC index'),
-            borderColor: 'rgb(108, 117, 125)', // Gray - matching stat card
-            backgroundColor: 'rgba(108, 117, 125, 0.1)',
-            borderWidth: 2,
-            pointRadius: 3,
-            pointHoverRadius: 5,
-            tension: 0.2,
-            data: [],
-            yAxisID: 'y'
-          }
-        ]
-      },
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        interaction: {
-          mode: 'index',
-          intersect: false,
-        },
-        plugins: {
-          title: {
-            text: t('VOC Level')
-          }
-        },
-        scales: {
-          x: {
-            type: 'time',
-            time: {
-              unit: 'minute',
-              tooltipFormat: 'HH:mm:ss',
-              displayFormats: {
-                minute: 'HH:mm'
-              }
-            },
-            title: {
-              display: true,
-              text: t('Time')
-            }
-          },
-          y: {
-            title: {
-              display: true,
-              text: t('VOC index (100 = usual air)')
-            },
-            position: 'left'
-          }
-        }
-      }
-    });
-    
-    // Use updated styling for Particulate Matter Chart
-    const pmCtx = document.getElementById('pmChart');
-    charts.pm = new Chart(pmCtx, {
-      type: 'line',
-      data: {
-        datasets: [
-          {
-            label: t('PM1.0 (µg/m³)'),
-            borderColor: 'rgb(25, 135, 84)', // Green - matching stat card
-            backgroundColor: 'rgba(124, 255, 112, 0.1)',
-            borderWidth: 2,
-            pointRadius: 3,
-            pointHoverRadius: 5,
-            tension: 0.2,
-            data: []
-          },
-          {
-            label: t('PM2.5 (µg/m³)'),
-            borderColor: 'rgb(255, 190, 93)', // Amber - matching stat card
-            backgroundColor: 'rgba(255, 165, 0, 0.1)',
-            borderWidth: 2,
-            pointRadius: 3,
-            pointHoverRadius: 5,
-            tension: 0.2,
-            data: []
-          },
-          {
-            label: t('PM10 (µg/m³)'),
-            borderColor: 'rgb(153, 132, 13)', // Danger/red - matching stat card
-            backgroundColor: 'rgba(255, 255, 0, 0.1)',
-            borderWidth: 2,
-            pointRadius: 3,
-            pointHoverRadius: 5,
-            tension: 0.2,
-            data: []
-          }
-        ]
-      },
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        interaction: {
-          mode: 'index',
-          intersect: false,
-        },
-        plugins: {
-          title: {
-            text: t('Particulate Matter')
-          }
-        },
-        scales: {
-          x: {
-            type: 'time',
-            time: {
-              unit: 'minute',
-              tooltipFormat: 'HH:mm:ss',
-              displayFormats: {
-                minute: 'HH:mm'
-              }
-            },
-            title: {
-              display: true,
-              text: t('Time')
-            }
-          },
-          y: {
-            title: {
-              display: true,
-              text: t('PM (µg/m³)')
-            }
-          }
-        }
-      }
-    });
-    
-    // Battery Chart
-    const batteryCtx = document.getElementById('batteryChart');
-    charts.battery = new Chart(batteryCtx, {
-      type: 'line',
-      data: {
-        datasets: [
-          {
-            label: t('Battery (%)'),
-            borderColor: 'rgb(13, 202, 240)', // Cyan - matching stat card
-            backgroundColor: 'rgba(13, 202, 240, 0.1)',
-            borderWidth: 2,
-            pointRadius: 3,
-            pointHoverRadius: 5,
-            tension: 0.2,
-            data: []
-          }
-        ]
-      },
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        interaction: {
-          mode: 'index',
-          intersect: false,
-        },
-        plugins: {
-          title: {
-            text: t('Battery Voltage')
-          }
-        },
-        scales: {
-          x: {
-            type: 'time',
-            time: {
-              unit: 'minute',
-              tooltipFormat: 'HH:mm:ss',
-              displayFormats: {
-                minute: 'HH:mm'
-              }
-            },
-            title: {
-              display: true,
-              text: t('Time')
-            }
-          },
-          y: {
-            title: {
-              display: true,
-              text: t('Voltage (V)')
-            }
-          }
-        }
-      }
-    });
-
-    // AQI Chart
-    const aqiCtx = document.getElementById('aqiChart');
-    charts.aqi = new Chart(aqiCtx, {
-        type: 'line',
-        data: {
-            datasets: [
-            {
-                label: t('Air Quality Index'),
-                borderColor: 'rgb(111, 66, 193)', // Purple - matching stat card
-                backgroundColor: 'rgba(111, 66, 193, 0.1)',
-                borderWidth: 2,
-                pointRadius: 3,
-                pointHoverRadius: 5,
-                tension: 0.2,
-                data: []
-            }
-            ]
-        },
-        options: {
-            responsive: true,
-            maintainAspectRatio: false,
-            interaction: {
-            mode: 'index',
-            intersect: false,
-            },
-            plugins: {
-            title: {
-                text: t('Air Quality Index (AQI)')
-            }
-            },
-            scales: {
-            x: {
-                type: 'time',
-                time: {
-                unit: 'minute',
-                tooltipFormat: 'HH:mm:ss',
-                displayFormats: {
-                    minute: 'HH:mm'
-                }
-                },
-                title: {
-                display: true,
-                text: t('Time')
-                }
-            },
-            y: {
-                title: {
-                display: true,
-                text: t('AQI')
-                },
-                suggestedMin: 0,
-                suggestedMax: 300
-            }
-            }
-        }
-    });
-    
-    // Pressure Chart
-    const pressureCtx = document.getElementById('pressureChart');
-    charts.pressure = new Chart(pressureCtx, {
-        type: 'line',
-        data: {
-            datasets: [
-                {
-                    label: t('Pressure (hPa)'),
-                    borderColor: 'rgb(145, 70, 255)', // Violet - matching stat card
-                    backgroundColor: 'rgba(145, 70, 255, 0.1)',
-                    borderWidth: 2,
-                    pointRadius: 3,
-                    pointHoverRadius: 5,
-                    tension: 0.2,
-                    data: []
-                }
-            ]
-        },
-        options: {
-            responsive: true,
-            maintainAspectRatio: false,
-            interaction: {
-                mode: 'index',
-                intersect: false,
-            },
-            plugins: {
-                title: {
-                    text: t('Barometric Pressure')
-                }
-            },
-            scales: {
-                x: {
-                    type: 'time',
-                    time: {
-                        unit: 'minute',
-                        tooltipFormat: 'HH:mm:ss',
-                        displayFormats: {
-                            minute: 'HH:mm'
-                        }
-                    },
-                    title: {
-                        display: true,
-                        text: t('Time')
-                    }
-                },
-                y: {
-                    title: {
-                        display: true,
-                        text: t('Pressure (hPa)')
-                    }
-                }
-            }
-        }
-    });
-    
-    // Elevation Chart
-    const elevationCtx = document.getElementById('elevationChart');
-    charts.elevation = new Chart(elevationCtx, {
-        type: 'line',
-        data: {
-            datasets: [
-                {
-                    label: t('Elevation (m)'),
-                    borderColor: 'rgb(40, 167, 89)', // Forest green - matching stat card
-                    backgroundColor: 'rgba(0, 255, 136, 0.1)',
-                    borderWidth: 2,
-                    pointRadius: 3,
-                    pointHoverRadius: 5,
-                    tension: 0.2,
-                    data: []
-                }
-            ]
-        },
-        options: {
-            responsive: true,
-            maintainAspectRatio: false,
-            interaction: {
-                mode: 'index',
-                intersect: false,
-            },
-            plugins: {
-                title: {
-                    text: t('Elevation')
-                }
-            },
-            scales: {
-                x: {
-                    type: 'time',
-                    time: {
-                        unit: 'minute',
-                        tooltipFormat: 'HH:mm:ss',
-                        displayFormats: {
-                            minute: 'HH:mm'
-                        }
-                    },
-                    title: {
-                        display: true,
-                        text: t('Time')
-                    }
-                },
-                y: {
-                    title: {
-                        display: true,
-                        text: t('Elevation (m)')
-                    }
-                }
-            }
-        }
-    });
-  }
-  
-  function addDataPoint(type, value) {
-    const timestamp = new Date();
-    
-    switch(type) {
-      case 'temperature':
-        chartData.temperature.push({
-          x: timestamp,
-          y: value
-        });
-        if (chartData.temperature.length > 100) chartData.temperature.shift();
-        break;
-      case 'humidity':
-        chartData.humidity.push({
-          x: timestamp,
-          y: value
-        });
-        if (chartData.humidity.length > 100) chartData.humidity.shift();
-        break;
-      case 'co2':
-        chartData.co2.push({
-          x: timestamp,
-          y: value
-        });
-        if (chartData.co2.length > 100) chartData.co2.shift();
-        break;
-      case 'voc':
-        chartData.voc.push({
-          x: timestamp,
-          y: value
-        });
-        if (chartData.voc.length > 100) chartData.voc.shift();
-        break;
-      case 'pm1':
-        chartData.pm1.push({
-          x: timestamp,
-          y: value
-        });
-        if (chartData.pm1.length > 100) chartData.pm1.shift();
-        break;
-      case 'pm25':
-        chartData.pm25.push({
-          x: timestamp,
-          y: value
-        });
-        if (chartData.pm25.length > 100) chartData.pm25.shift();
-        break;
-      case 'pm10':
-        chartData.pm10.push({
-          x: timestamp,
-          y: value
-        });
-        if (chartData.pm10.length > 100) chartData.pm10.shift();
-        break;
-      case 'battery':
-        chartData.battery.push({
-          x: timestamp,
-          y: value
-        });
-        if (chartData.battery.length > 100) chartData.battery.shift();
-        break;
-      case 'aqi':
-        chartData.aqi.push({
-          x: timestamp,
-          y: value
-        });
-        if (chartData.aqi.length > 100) chartData.aqi.shift();
-        break;
-      case 'pressure':
-        chartData.pressure.push({
-          x: timestamp,
-          y: value
-        });
-        if (chartData.pressure.length > 100) chartData.pressure.shift();
-        break;
-      case 'elevation':
-        chartData.elevation.push({
-          x: timestamp,
-          y: value
-        });
-        if (chartData.elevation.length > 100) chartData.elevation.shift();
-        break;
-    }
-  }
-  
-  function updateCharts() {
-    console.log('Updating charts with data:', chartData);
-
-    // Temperature and Humidity
-    charts.tempHum.data.datasets[0].data = chartData.temperature;
-    charts.tempHum.data.datasets[1].data = chartData.humidity;
-    charts.tempHum.update();
-    
-    // CO2 - fix reference to the chart object
-    charts.co2Voc.data.datasets[0].data = chartData.co2;
-    charts.co2Voc.update();
-
-    // VOC
-    charts.voc.data.datasets[0].data = chartData.voc;
-    charts.voc.update();
-    
-    // Particulate Matter
-    charts.pm.data.datasets[0].data = chartData.pm1;
-    charts.pm.data.datasets[1].data = chartData.pm25;
-    charts.pm.data.datasets[2].data = chartData.pm10;
-    charts.pm.update();
-    
-    // Battery
-    charts.battery.data.datasets[0].data = chartData.battery;
-    charts.battery.update();
-
-    // AQI
-    charts.aqi.data.datasets[0].data = chartData.aqi;
-    charts.aqi.update();
-    
-    // Pressure
-    charts.pressure.data.datasets[0].data = chartData.pressure;
-    charts.pressure.update();
-    
-    // Elevation
-    charts.elevation.data.datasets[0].data = chartData.elevation;
-    charts.elevation.update();
-  }
-  
-  function clearCharts() {
-    // Reset chart data
-    Object.keys(chartData).forEach(key => {
-      chartData[key] = [];
-    });
-    
-    // Update charts with empty data
-    updateCharts();
-    
-    addToCliOutput(t('Charts cleared'), 'cli-command');
-  }
-  
   // Exports the console output to a file
   async function exportConsoleOutput() {
     try {
-      // Get all content from the console output with formatting preserved
       const consoleContent = Array.from(cliOutput.children)
         .map(line => line.textContent)
         .join('\n');
-      
-      // Add header with timestamp
       const header = `${t('Odak console export - {time}', { time: new Date().toLocaleString(locale) })}\n${'='.repeat(50)}\n\n`;
-      const fullContent = header + consoleContent;
-      
-      const result = await window.api.exportConsoleOutput(fullContent);
-      
+      const result = await window.api.exportConsoleOutput(header + consoleContent);
       if (result.success) {
         addToCliOutput(t('Console content exported to: {file}', { file: result.filePath }), 'cli-info');
       } else if (!result.canceled) {
@@ -2791,28 +2430,18 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
   
-  // Function to clear the CLI output
   function clearCliOutput() {
     cliOutput.innerHTML = '';
-    // You can add a small message to indicate the console was cleared
     addToCliOutput(t('Console cleared'), 'cli-info');
   }
   
-  // Error handling
+  // Error handling: a short note at the top of the page, the details in the console
+  let errorTimer = null;
   function displayError(error) {
     console.error(error);
-    
-    // Show error in UI
     errorMessage.textContent = error.message || t('An error occurred');
-    errorMessage.classList.add('pulse');
-    
-    // Auto-hide after 5 seconds
-    setTimeout(() => {
-      errorMessage.textContent = '';
-      errorMessage.classList.remove('pulse');
-    }, 5000);
-    
-    // Show in CLI if connected to that context
+    clearTimeout(errorTimer);
+    errorTimer = setTimeout(() => { errorMessage.textContent = ''; }, 6000);
     if (error.details) {
       addToCliOutput(t('Error: {message}', { message: `${error.message} - ${error.details}` }), 'cli-error');
     } else {
@@ -2820,24 +2449,123 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
   
-  // Start-up that needs the Insights view: show the cached history and the schedule
+  // ─── First start: language, archive folder, name ────────────────────────────
+  function runSetup() {
+    return new Promise((resolve) => {
+      const setup = byId('setup');
+      const dir = (appInfo.suggestedDirs && appInfo.suggestedDirs[lang]) || appInfo.archiveDir || '';
+      for (const button of document.querySelectorAll('#setup-langs [data-lang]')) {
+        const on = button.dataset.lang === lang;
+        button.classList.toggle('on', on);
+        button.setAttribute('aria-pressed', String(on));
+        button.addEventListener('click', () => {
+          if (button.dataset.lang === lang) return;
+          try { localStorage.setItem(USER_NAME_KEY, byId('setup-name').value.trim()); } catch (e) { /* ignore */ }
+          changeLanguage(button.dataset.lang);
+        });
+      }
+      byId('setup-suggested-title').textContent = t('Suggested: {folder}', { folder: dir.split(/[\\/]/).pop() });
+      byId('setup-suggested-body').textContent = dir;
+      byId('setup-other-body').textContent = t('For example a synced folder, an external disk or a network drive.');
+      byId('setup-tray-row').classList.toggle('d-none', platform !== 'win');
+      byId('setup-tray').checked = appInfo.closeToTray !== false;
+      byId('setup-name').value = userName() || '';
+      byId('setup-note').textContent = t('Measurements never leave this computer. You can move the archive later on the Archive page.');
+      setup.classList.remove('d-none');
+      
+      const error = byId('setup-error');
+      const finish = async () => {
+        try { localStorage.setItem(USER_NAME_KEY, byId('setup-name').value.trim()); } catch (e) { /* ignore */ }
+        const changes = { setupDone: true };
+        if (platform === 'win') changes.closeToTray = byId('setup-tray').checked;
+        await window.api.setSettings(changes);
+        appInfo = { ...appInfo, ...(await window.api.appInfo()) };
+        setup.classList.add('d-none');
+        resolve();
+      };
+      byId('setup-form').addEventListener('submit', async (event) => {
+        event.preventDefault();
+        error.classList.add('d-none');
+        const choice = document.querySelector('input[name="setup-loc"]:checked')?.value || 'suggested';
+        const continueBtn = byId('setup-continue');
+        continueBtn.disabled = true;
+        try {
+          const result = await window.api.setupArchive({ choice, lang });
+          if (!result.success) {
+            if (!result.canceled) {
+              error.textContent = t('Could not use that folder: {error}', { error: result.error });
+              error.classList.remove('d-none');
+            }
+            return;
+          }
+          await finish();
+        } finally {
+          continueBtn.disabled = false;
+        }
+      });
+      byId('setup-skip').addEventListener('click', async () => {
+        await window.api.setupArchive({ choice: 'skip', lang });
+        await finish();
+      });
+      byId('setup-continue').focus();
+    });
+  }
+  
+  // ─── Start ──────────────────────────────────────────────────────────────────
+  setupEventListeners();
+  setupApiCommunication();
   renderScheduleVisuals();
-  renderFirmware();
-  showUserName();
-  refreshPorts();   // the list sent at start-up can arrive before this page listens
+  showPage('today');
   startUp();
   
-  /** Splash until the history is in (at least long enough to read it), then the first-start question. */
+  /** Splash while the archive opens, the first-start questions once, then connect to Odak. */
   async function startUp() {
     const splash = byId('splash');
     const name = userName();
     if (name) byId('splash-greeting').textContent = t('Hello, {name}', { name });
+    try {
+      appInfo = { ...appInfo, ...(await window.api.appInfo()) };
+    } catch (e) { /* keep defaults */ }
+    const note = appInfo.mas ? byId('fw-note-mas') : platform === 'mac' ? byId('fw-note-mac') : null;
+    if (note) {
+      byId('fw-platform-note').append(note.content.cloneNode(true));
+      translatePage(byId('fw-platform-note'));
+    }
     await Promise.all([
-      loadDeviceHistory().catch(() => {}),
-      new Promise((resolve) => setTimeout(resolve, 1400)),
+      openArchive().catch(() => {}),
+      new Promise((resolve) => setTimeout(resolve, 1200)),
     ]);
     splash.classList.add('done');
     setTimeout(() => splash.remove(), 500);
-    if (name === null) askUserName();
+    if (!appInfo.setupDone) {
+      await runSetup();
+      await openArchive().catch(() => {});
+    }
+    appReady = true;
+    refreshPorts();   // the list sent at start-up can arrive before this page listens; this also auto-connects
+  }
+  
+  /** Show the device looked at last time (or the most recent one), and check it for damage. */
+  async function openArchive() {
+    let saved = null;
+    try { saved = JSON.parse(localStorage.getItem(VIEWED_KEY) || 'null'); } catch (e) { /* ignore */ }
+    await loadDeviceHistory();
+    if (saved !== null && saved !== viewedDevice && deviceById(saved)?.count) {
+      viewedByUser = true;
+      await loadDeviceHistory(saved);
+    }
+    if (viewedDevice !== null && historyInfo) verifyArchive(viewedDevice);
   }
 });
+
+/** Chart.js look shared by Today and Analyses. */
+function setupChartDefaults() {
+  Chart.defaults.locale = locale;
+  Chart.defaults.font.family = "'Inter', sans-serif";
+  Chart.defaults.font.size = 12;
+  Chart.defaults.color = '#5F5E58';
+  Chart.defaults.plugins.tooltip.backgroundColor = 'rgba(28, 28, 26, 0.88)';
+  Chart.defaults.plugins.tooltip.padding = 10;
+  Chart.defaults.plugins.tooltip.cornerRadius = 8;
+  Chart.defaults.plugins.tooltip.titleFont = { weight: '600', size: 12 };
+}

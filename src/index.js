@@ -1,5 +1,5 @@
-// Main process entry point for ODAK Air Quality Monitor GUI
-const { app, BrowserWindow, ipcMain, dialog, Menu, shell } = require('electron');
+// Main process entry point for Mountain Labs (Odak) desktop app
+const { app, BrowserWindow, ipcMain, dialog, Menu, shell, Tray, Notification } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { SerialPort } = require('serialport');
@@ -9,6 +9,7 @@ const { flashLinux } = require('./linux-flash');
 const { flashMac } = require('./mac-flash');
 const firmwareUpdates = require('./firmware-updates');
 const historyDb = require('./history-db');
+const appConfig = require('./app-config');
 const i18n = require('./main-i18n');
 
 // Handle creating/removing shortcuts on Windows when installing/uninstalling
@@ -29,9 +30,21 @@ if (process.platform === 'linux') {
   app.commandLine.appendSwitch('gtk-version', '3');
 }
 
+const isMac = process.platform === 'darwin';
+const isWin = process.platform === 'win32';
+
+// One copy of the app: a second start shows the running one (it may be hidden in the tray)
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.on('second-instance', () => showMainWindow());
+}
+
 // Keep a global reference of objects
 let mainWindow;
 let aboutWindow = null;
+let tray = null;
+let trayStatus = '';
 let serialConnection = null;
 let parser = null;
 let dataLogger = null;
@@ -39,13 +52,15 @@ let loggingEnabled = false;
 let logFilePath = null;
 let portRefreshInterval;
 let inDataDump = false; // between DATA_BEGIN and DATA_END of a history download
-let uiLang = null;        // 'en' | 'tr', as chosen in the window; null until it tells us
+let uiLang = null;        // 'en' | 'tr' | 'de' | 'ja', as chosen in the window; null until it tells us
+let quitting = false;     // the user asked to quit: let the window close
+let quitReady = false;    // the window finished its sync: really quit
 
 /** The interface language: the window's choice, else the system's. */
 function language() {
-  return uiLang || (app.getLocale().toLowerCase().startsWith('tr') ? 'tr' : 'en');
+  return uiLang || i18n.systemLanguage(app.getLocale());
 }
-const tm = (text) => i18n.translate(language(), text);
+const tm = (text, vars) => i18n.translate(language(), text, vars);
 
 /** Events can outlive the window: the serial port closes after it, for one. */
 function sendToWindow(channel, data) {
@@ -60,46 +75,93 @@ function sendFirmwareProgress(output) {
   }
 }
 
-// Create the main window
-const createWindow = () => {
-  // Define platform-specific icon
-  let iconPath;
-  if (process.platform === 'darwin') {
-    // macOS uses .icns format
-    iconPath = path.join(__dirname, '../assets/icons', 'odak.icns');
-  } else if (process.platform === 'win32') {
-    // Windows uses .ico format
-    iconPath = path.join(__dirname, '../assets/icons', 'odak.ico');
-  } else {
-    // Linux and others can use .png
-    iconPath = path.join(__dirname, '../assets/icons', 'odak.png');
-  }
+function iconPath() {
+  if (isMac) return path.join(__dirname, '../assets/icons', 'odak.icns');
+  if (isWin) return path.join(__dirname, '../assets/icons', 'odak.ico');
+  return path.join(__dirname, '../assets/icons', 'odak.png');
+}
 
+// Create the main window. It is hidden rather than closed (macOS: ✕; Windows: ✕ with the tray
+// option on), so the page keeps running and keeps the archive in sync while Odak is plugged in.
+const createWindow = ({ hidden = false } = {}) => {
   mainWindow = new BrowserWindow({
-    width: 1200,
-    height: 800,
+    width: 1280,
+    height: 860,
+    minWidth: 900,
+    minHeight: 600,
     show: false,                // shown once the page's splash is ready, without a white flash
     backgroundColor: '#2c5944',
+    title: 'Mountain Labs',
+    // macOS: the system's own window buttons in their usual place over the sidebar, like Finder or Notes
+    ...(isMac ? { titleBarStyle: 'hiddenInset' } : {}),
+    ...(isWin ? { titleBarStyle: 'hidden', titleBarOverlay: { color: '#ECEAE4', symbolColor: '#1C1C1A', height: 36 } } : {}),
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
+      backgroundThrottling: false,   // keep syncing while the window is hidden
     },
-    icon: iconPath
+    icon: iconPath()
   });
 
-  mainWindow.once('ready-to-show', () => mainWindow.show());
+  if (!hidden) mainWindow.once('ready-to-show', () => mainWindow.show());
+  mainWindow.on('close', (event) => {
+    if (quitting || !keepRunningOnClose()) return;
+    event.preventDefault();
+    hideMainWindow();
+  });
   mainWindow.on('closed', () => { mainWindow = null; });
+  for (const name of ['show', 'hide']) mainWindow.on(name, () => createMenu());
   mainWindow.loadFile(path.join(__dirname, 'index.html'));
 
-  // Open DevTools in development mode
+  // Developer items only in development (see createMenu)
   if (!app.isPackaged) {
-    mainWindow.webContents.openDevTools();
+    mainWindow.webContents.on('before-input-event', (event, input) => {
+      if (input.type !== 'keyDown') return;
+      if (input.key === 'F12' || (input.control && input.shift && input.key.toLowerCase() === 'i')) mainWindow.webContents.toggleDevTools();
+      if (input.key === 'F5') mainWindow.webContents.reload();
+    });
   }
 
   // Start port list refresh interval
   startPortRefresh();
 };
+
+/** macOS always keeps running (Window › Mountain Labs ⌘0 or the Dock brings it back); Windows if the tray is on. */
+function keepRunningOnClose() {
+  if (isMac) return true;
+  if (isWin) return appConfig.get('closeToTray');
+  return false;
+}
+
+function hideMainWindow() {
+  if (!mainWindow) return;
+  if (mainWindow.isFullScreen()) {
+    // A hidden full-screen window leaves a black space behind; leave full screen first
+    mainWindow.once('leave-full-screen', () => mainWindow.hide());
+    mainWindow.setFullScreen(false);
+  } else {
+    mainWindow.hide();
+  }
+  if (isWin && !appConfig.get('trayHintShown') && Notification.isSupported()) {
+    new Notification({
+      title: tm('Still running in the background'),
+      body: tm('The archive keeps syncing while Odak is plugged in. To quit, right-click the icon in the notification area › Quit.'),
+      icon: iconPath(),
+    }).show();
+    appConfig.save({ trayHintShown: true });
+  }
+}
+
+function showMainWindow() {
+  if (!mainWindow) {
+    createWindow();
+    return;
+  }
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+}
 
 // Open links in the user's browser instead of inside the app (https only)
 function openLinksExternally(window) {
@@ -125,8 +187,8 @@ function showAboutWindow() {
     resizable: false,
     minimizable: false,
     maximizable: false,
-    parent: mainWindow || undefined,
-    modal: process.platform !== 'darwin',
+    parent: mainWindow && mainWindow.isVisible() ? mainWindow : undefined,
+    modal: !isMac && !!mainWindow && mainWindow.isVisible(),
     title: tm('About Mountain Labs'),
     icon: path.join(__dirname, '../assets/icons', 'odak.png'),
     webPreferences: {
@@ -142,15 +204,34 @@ function showAboutWindow() {
   });
 }
 
+/** Ask the window to do something (menu, tray); shows it first. */
+function command(name, data) {
+  showMainWindow();
+  sendToWindow('app-command', { name, data });
+}
+
+const PAGES = ['today', 'analyses', 'plan', 'archive', 'device'];
+const PAGE_LABELS = { today: 'Today', analyses: 'Analyses', plan: 'My Plan', archive: 'Archive', device: 'Device' };
+
+// macOS has the full menu bar. Windows has none (the window has its own title bar; shortcuts are
+// handled in the page). Linux keeps a plain menu.
 function createMenu() {
-  const isMac = process.platform === 'darwin';
-  const item = (role, label) => ({ role, label: tm(label) });
+  if (isWin) {
+    Menu.setApplicationMenu(null);
+    updateTray();
+    return;
+  }
+  const mod = isMac ? 'Cmd' : 'Ctrl';
+  const item = (role, label, extra = {}) => ({ role, label: tm(label), ...extra });
   const sep = { type: 'separator' };
+  const visible = !!mainWindow && mainWindow.isVisible();
   const template = [
     ...(isMac ? [{
       label: app.name,
       submenu: [
         { label: tm('About Mountain Labs'), click: showAboutWindow },
+        sep,
+        { label: tm('Settings…'), accelerator: 'Cmd+,', click: () => command('settings') },
         sep,
         item('services', 'Services'),
         sep,
@@ -161,7 +242,16 @@ function createMenu() {
         item('quit', 'Quit Mountain Labs'),
       ],
     }] : []),
-    { label: tm('File'), submenu: [isMac ? item('close', 'Close Window') : item('quit', 'Quit')] },
+    {
+      label: tm('File'),
+      submenu: [
+        { label: tm('Export…'), accelerator: `${mod}+Shift+E`, click: () => command('export') },
+        { label: tm(isMac ? 'Show Archive in Finder' : 'Show Archive Folder'), click: () => shell.openPath(appConfig.archiveDir()) },
+        { label: tm('Sync from Device'), accelerator: `${mod}+R`, click: () => command('sync') },
+        sep,
+        ...(isMac ? [item('close', 'Close Window')] : [{ label: tm('Settings…'), accelerator: 'Ctrl+,', click: () => command('settings') }, sep, item('quit', 'Quit')]),
+      ],
+    },
     {
       label: tm('Edit'),
       submenu: [item('undo', 'Undo'), item('redo', 'Redo'), sep, item('cut', 'Cut'), item('copy', 'Copy'), item('paste', 'Paste'), item('selectAll', 'Select All')],
@@ -169,7 +259,9 @@ function createMenu() {
     {
       label: tm('View'),
       submenu: [
-        item('reload', 'Reload'), item('forceReload', 'Force Reload'), item('toggleDevTools', 'Toggle Developer Tools'), sep,
+        ...PAGES.map((page, i) => ({ label: tm(PAGE_LABELS[page]), accelerator: `${mod}+${i + 1}`, click: () => command('page', page) })),
+        sep,
+        ...(app.isPackaged ? [] : [item('reload', 'Reload', { accelerator: `${mod}+Shift+R` }), item('toggleDevTools', 'Toggle Developer Tools'), sep]),
         item('resetZoom', 'Actual Size'), item('zoomIn', 'Zoom In'), item('zoomOut', 'Zoom Out'), sep,
         item('togglefullscreen', 'Toggle Full Screen'),
       ],
@@ -177,12 +269,23 @@ function createMenu() {
     {
       label: tm('Window'),
       role: 'window',
-      submenu: [item('minimize', 'Minimize'), ...(isMac ? [item('zoom', 'Zoom'), sep, item('front', 'Bring All to Front')] : [item('close', 'Close')])],
+      submenu: [
+        item('minimize', 'Minimize'),
+        ...(isMac ? [
+          item('zoom', 'Zoom'),
+          sep,
+          { label: 'Mountain Labs', type: 'checkbox', checked: visible, accelerator: 'Cmd+0', click: () => { showMainWindow(); createMenu(); } },
+          sep,
+          item('front', 'Bring All to Front'),
+        ] : [item('close', 'Close')]),
+      ],
     },
     {
       label: tm('Help'),
       role: 'help',
       submenu: [
+        { label: tm('Limits and Sources'), click: () => command('limits') },
+        sep,
         {
           label: tm('Mountain Labs Website'),
           click: () => shell.openExternal('https://mountainlabs.io'),
@@ -198,24 +301,77 @@ function createMenu() {
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
 
+// Windows: the notification area icon. Open, Sync now, the archive's state, Quit.
+function updateTray() {
+  if (!isWin) return;
+  if (!tray) {
+    tray = new Tray(iconPath());
+    tray.setToolTip('Mountain Labs');
+    tray.on('double-click', showMainWindow);
+    tray.on('click', showMainWindow);
+  }
+  tray.setContextMenu(Menu.buildFromTemplate([
+    { label: tm('Open Mountain Labs'), click: showMainWindow },
+    { label: tm('Sync now'), click: () => sendToWindow('app-command', { name: 'sync' }) },
+    ...(trayStatus ? [{ label: trayStatus, enabled: false }] : []),
+    { type: 'separator' },
+    { label: tm('Quit'), click: () => app.quit() },
+  ]));
+}
+
 // The window reports its language at start-up and after the user changes it
 ipcMain.on('set-language', (event, lang) => {
-  if (lang !== 'en' && lang !== 'tr') return;
+  if (!i18n.LANGUAGES.includes(lang)) return;
   uiLang = lang;
   createMenu();
 });
 
-// Start application when ready
-app.on('ready', () => {
-  createMenu();
-  createWindow();
+ipcMain.on('tray-status', (event, text) => {
+  trayStatus = typeof text === 'string' ? text.slice(0, 80) : '';
+  updateTray();
 });
 
-app.on('will-quit', () => historyDb.close());
+// Start application when ready
+app.on('ready', () => {
+  appConfig.startAccess();
+  // npm start runs inside the stock Electron.app, so the Dock would show Electron's logo.
+  // Packaged builds take the icon from odak.icns and need nothing here.
+  if (isMac && !app.isPackaged && app.dock) app.dock.setIcon(path.join(__dirname, '../assets/icons', 'odak-mac.png'));
+  // Started with Windows: stay in the notification area
+  const hidden = isWin && process.argv.includes('--hidden') && appConfig.get('closeToTray');
+  createMenu();
+  createWindow({ hidden });
+});
 
-// Quit when all windows are closed
+// ⌘Q / Quit: let the window finish a running sync (a few seconds at most), then close the archive
+// and the serial port
+app.on('before-quit', (event) => {
+  quitting = true;
+  if (quitReady || !mainWindow || mainWindow.isDestroyed()) return;
+  event.preventDefault();
+  sendToWindow('app-command', { name: 'quit' });
+  setTimeout(finishQuit, 8000);
+});
+
+ipcMain.on('quit-ready', finishQuit);
+
+function finishQuit() {
+  if (quitReady) return;
+  quitReady = true;
+  try {
+    if (serialConnection && serialConnection.isOpen) serialConnection.close();
+  } catch (e) { /* closing anyway */ }
+  app.quit();
+}
+
+app.on('will-quit', () => {
+  historyDb.close();
+  appConfig.endAccess();
+});
+
+// Quit when all windows are closed (only Linux gets here: macOS and the tray hide the window)
 app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') {
+  if (!isMac) {
     app.quit();
   }
   
@@ -229,14 +385,11 @@ app.on('window-all-closed', () => {
   }
 });
 
-app.on('activate', () => {
-  if (BrowserWindow.getAllWindows().length === 0) {
-    createWindow();
-  }
-});
+app.on('activate', () => showMainWindow());
 
 // Serial port functionality
 function startPortRefresh() {
+  clearInterval(portRefreshInterval);
   // Initial port list
   listSerialPorts();
   
@@ -692,7 +845,7 @@ ipcMain.handle('save-history', async (event, history) => {
 // History: everything downloaded so far stays in a local database (src/history-db.js), so later
 // syncs only fetch new readings and older data survives the device overwriting its oldest records
 function historyDatabase() {
-  historyDb.open(app.getPath('userData'));
+  if (!historyDb.isOpen()) historyDb.open(appConfig.archiveDir());
   return historyDb;
 }
 
@@ -750,6 +903,233 @@ ipcMain.handle('device-rename', async (event, id, name) => {
     historyDatabase().renameDevice(id, name);
     return { success: true };
   } catch (error) {
+    return { success: false, error: error.message };
+  }
+});
+
+// Removing a device deletes its records for good, so ask first (the window can't skip this)
+ipcMain.handle('device-remove', async (event, id, label, count) => {
+  try {
+    const { response } = await dialog.showMessageBox(mainWindow, {
+      type: 'warning',
+      buttons: [tm('Remove'), tm('Cancel')],
+      defaultId: 1,
+      cancelId: 1,
+      message: tm('Remove {name} from the archive?', { name: String(label || id) }),
+      detail: tm('Its {count} records and Air Coach history are deleted from this computer. This cannot be undone. Export it first if you want to keep a copy. If you connect it again, it starts with what is still in its memory.', { count: String(count ?? 0) }),
+    });
+    if (response !== 0) return { success: false, canceled: true };
+    return { success: true, removed: historyDatabase().removeDevice(id) };
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+});
+
+// ─── App setup, settings and the archive folder ─────────────────────────────
+ipcMain.handle('app-info', () => {
+  const config = appConfig.load();
+  return {
+    platform: process.platform,
+    mas: !!process.mas,
+    store: !!process.windowsStore,
+    packaged: app.isPackaged,
+    version: app.getVersion(),
+    setupDone: config.setupDone,
+    archiveDir: appConfig.archiveDir(),
+    archiveChosen: !!config.archiveDir,
+    suggestedDirs: Object.fromEntries(Object.keys(appConfig.FOLDER_NAMES).map((lang) => [lang, appConfig.suggestedDir(lang)])),
+    closeToTray: config.closeToTray,
+    openAtLogin: config.openAtLogin,
+  };
+});
+
+ipcMain.handle('settings-set', (event, changes) => {
+  const allowed = {};
+  if (typeof changes.closeToTray === 'boolean') allowed.closeToTray = changes.closeToTray;
+  if (typeof changes.openAtLogin === 'boolean' && isWin && !process.windowsStore) {
+    allowed.openAtLogin = changes.openAtLogin;
+    app.setLoginItemSettings({ openAtLogin: changes.openAtLogin, args: ['--hidden'] });
+  }
+  if (changes.setupDone === true) allowed.setupDone = true;
+  appConfig.save(allowed);
+  return { success: true };
+});
+
+/**
+ * Use `dir` as the archive. The database and devices.json move there, unless the folder already
+ * holds an archive (copied from another computer, say): then that one is opened and the current
+ * one stays where it is.
+ */
+function switchArchive(dir, bookmark = null) {
+  const from = appConfig.archiveDir();
+  const previous = { archiveDir: appConfig.get('archiveDir'), archiveBookmark: appConfig.get('archiveBookmark') };
+  if (path.resolve(dir) === path.resolve(from)) {
+    appConfig.save({ archiveDir: dir, archiveBookmark: bookmark || previous.archiveBookmark });
+    return { success: true, dir, mode: 'same' };
+  }
+  historyDb.close();
+  appConfig.endAccess();
+  appConfig.save({ archiveDir: dir, archiveBookmark: bookmark });
+  appConfig.startAccess();
+  const files = [historyDb.DB_FILE, `${historyDb.DB_FILE}-wal`, historyDb.DEVICES_FILE];
+  let mode = 'opened';
+  try {
+    fs.mkdirSync(dir, { recursive: true });
+    if (!fs.existsSync(path.join(dir, historyDb.DB_FILE))) {
+      mode = 'moved';
+      for (const file of files) {
+        if (fs.existsSync(path.join(from, file))) fs.copyFileSync(path.join(from, file), path.join(dir, file));
+      }
+    }
+    historyDb.open(dir);
+  } catch (error) {
+    // Back to the folder that worked
+    historyDb.close();
+    appConfig.endAccess();
+    appConfig.save(previous);
+    appConfig.startAccess();
+    try { historyDb.open(from); } catch (e) { /* reported below */ }
+    return { success: false, error: error.message };
+  }
+  if (mode === 'moved') {
+    for (const file of [...files, `${historyDb.DB_FILE}-shm`]) {
+      try { fs.rmSync(path.join(from, file), { force: true }); } catch (e) { /* left behind */ }
+    }
+  }
+  return { success: true, dir, mode };
+}
+
+/** First start: 'suggested' folder, 'other' (pick one), or 'skip' (stay in the app's data folder). */
+ipcMain.handle('setup-archive', async (event, { choice, lang }) => {
+  try {
+    if (choice === 'skip') return { success: true, dir: appConfig.archiveDir() };
+    if (choice === 'suggested') return switchArchive(appConfig.suggestedDir(lang));
+    return await chooseArchiveFolder();
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+});
+
+async function chooseArchiveFolder() {
+  const result = await dialog.showOpenDialog(mainWindow, {
+    title: tm('Choose the archive folder'),
+    buttonLabel: tm('Use this folder'),
+    defaultPath: appConfig.archiveDir(),
+    properties: ['openDirectory', 'createDirectory'],
+    securityScopedBookmarks: !!process.mas,
+  });
+  if (result.canceled || !result.filePaths.length) return { success: false, canceled: true };
+  return switchArchive(result.filePaths[0], result.bookmarks ? result.bookmarks[0] : null);
+}
+
+ipcMain.handle('archive-choose', async () => {
+  try {
+    return await chooseArchiveFolder();
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+});
+
+ipcMain.handle('archive-reveal', async () => {
+  const error = await shell.openPath(appConfig.archiveDir());
+  return { success: !error, error };
+});
+
+ipcMain.handle('archive-stats', async () => {
+  try {
+    const stats = historyDatabase().stats();
+    return { success: true, ...stats, backup: await backupStatus(stats.dir) };
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+});
+
+ipcMain.handle('archive-verify', async (event, device) => {
+  try {
+    return { success: true, ...historyDatabase().verify(device) };
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+});
+
+/** Is the archive folder backed up? Windows: say when it is inside OneDrive. */
+function backupStatus(dir) {
+  if (isWin) return Promise.resolve({ kind: 'onedrive', inside: appConfig.inOneDrive(dir) });
+  return Promise.resolve(null);
+}
+
+/**
+ * Export a device's records as CSV, with a manifest beside it (file.manifest.json): schema, units,
+ * columns, time range, the archive digest and a hash of the CSV, so the file can be read and
+ * checked years later without this app. `meta` = { device, name, firmware, board }.
+ */
+ipcMain.handle('archive-export', async (event, meta) => {
+  try {
+    const database = historyDatabase();
+    const { columns, rows } = database.allRows(meta.device);
+    if (!rows.length) return { success: false, error: tm('Nothing to export yet.') };
+    const label = (meta.name || meta.device || 'Odak').replace(/[^\p{L}\p{N} _-]+/gu, '').trim() || 'Odak';
+    const fileName = `${label} ${new Date().toISOString().substring(0, 10)}.csv`;
+    let result;
+    if (process.mas) {
+      // The sandbox only opens what the user picked: pick a folder, so the manifest can go beside the CSV
+      const picked = await dialog.showOpenDialog(mainWindow, {
+        title: tm('Choose where to save the export'),
+        buttonLabel: tm('Export here'),
+        defaultPath: app.getPath('documents'),
+        properties: ['openDirectory', 'createDirectory'],
+      });
+      result = { canceled: picked.canceled || !picked.filePaths.length, filePath: picked.filePaths[0] && path.join(picked.filePaths[0], fileName) };
+    } else {
+      result = await dialog.showSaveDialog(mainWindow, {
+        title: tm('Export'),
+        defaultPath: path.join(app.getPath('documents'), fileName),
+        filters: [{ name: tm('CSV Files'), extensions: ['csv'] }],
+        properties: ['createDirectory'],
+      });
+    }
+    if (result.canceled || !result.filePath) return { success: false, canceled: true };
+    const csvValue = (value) => (/[",\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value);
+    const csv = `${[columns.join(','), ...rows.map((row) => row.map(csvValue).join(','))].join('\n')}\n`;
+    await fs.promises.writeFile(result.filePath, csv);
+    const timeAt = columns.indexOf('time_utc');
+    const seqAt = columns.indexOf('seq');
+    // Spread (Math.min(...list)) overflows the stack with years of records: one pass instead
+    const range = (index) => {
+      let min = Infinity; let max = -Infinity;
+      if (index >= 0) for (const r of rows) { const v = Number(r[index]); if (Number.isFinite(v)) { if (v < min) min = v; if (v > max) max = v; } }
+      return min <= max ? [min, max] : null;
+    };
+    const times = range(timeAt);
+    const seqs = range(seqAt);
+    const integrity = database.verify(meta.device);
+    const UNITS = {
+      co2_ppm: 'ppm', pm1: 'ug/m3', pm25: 'ug/m3', pm10: 'ug/m3', voc_index: 'index', temp_c: 'C', hum_pct: '%',
+      pressure_hpa: 'hPa', elevation_m: 'm', battery_pct: '%', time_utc: 's since 1970-01-01 UTC',
+    };
+    const manifest = {
+      schema: 'odak.measurements/1',
+      exported_at: new Date().toISOString(),
+      app: `Mountain Labs ${app.getVersion()}`,
+      device: meta.device || null,
+      name: meta.name || null,
+      board: meta.board || null,
+      firmware: meta.firmware || null,
+      file: path.basename(result.filePath),
+      file_sha256: require('crypto').createHash('sha256').update(csv).digest('hex'),
+      rows: rows.length,
+      columns,
+      units: Object.fromEntries(columns.filter((c) => UNITS[c]).map((c) => [c, UNITS[c]])),
+      time_range: times ? [new Date(times[0] * 1000).toISOString(), new Date(times[1] * 1000).toISOString()] : null,
+      seq: seqs,
+      archive_digest: `sha256:${integrity.digest}`,
+      flags: columns.includes('charging') ? ['charging'] : [],
+    };
+    const manifestPath = result.filePath.replace(/\.csv$/i, '') + '.manifest.json';
+    await fs.promises.writeFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
+    return { success: true, filePath: result.filePath, manifestPath, rows: rows.length };
+  } catch (error) {
+    console.error('Export error:', error);
     return { success: false, error: error.message };
   }
 });
