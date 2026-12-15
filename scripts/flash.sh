@@ -77,8 +77,31 @@ copy_with_timeout() {
     return $?
 }
 
+# Odak restarts as soon as it has the whole file, so the drive can disappear before cp is done and cp
+# then reports an error. The update worked if the drive is gone and Odak is back as a serial device;
+# a cable pulled out during the copy also removes the drive, but no serial device comes back.
+PORTS_BEFORE=" $(echo /dev/cu.usbmodem*) "  # other devices; Odak itself has no port in update mode
+odak_restarted() {
+    count=0
+    while [ -d /Volumes/RPI-RP2 ]; do
+        sleep 1
+        count=$((count+1))
+        if [ $count -ge 5 ]; then return 1; fi
+    done
+    count=0
+    while [ $count -lt 20 ]; do
+        for port in /dev/cu.usbmodem*; do
+            if [ -e "$port" ] && [[ "$PORTS_BEFORE" != *" $port "* ]]; then return 0; fi
+        done
+        sleep 1
+        count=$((count+1))
+    done
+    return 1
+}
+
 echo "Copying flash file to Odak..."
-if ! copy_with_timeout "cp -prv \"$FIRMWARE_PATH\" /Volumes/RPI-RP2 2>$CP_LOG" $COPY_TIMEOUT; then
+# Without -p: cp would set owner and permissions at the end, when the drive is often gone already.
+if ! copy_with_timeout "cp -X \"$FIRMWARE_PATH\" /Volumes/RPI-RP2 2>$CP_LOG" $COPY_TIMEOUT && ! odak_restarted; then
     if grep -q "Operation not permitted" $CP_LOG; then
         echo "\n================ PERMISSION ERROR ================"
         echo "macOS Full Disk Access is required to update firmware."
@@ -115,7 +138,7 @@ while [ -d /Volumes/RPI-RP2 ]; do
     echo "."
     count=$((count+1))
     # Exit script if flash was not successful (Odak is still mounted as mass storage device)
-    if [ $count -ge 10 ]; then 
+    if [ $count -ge 60 ]; then  # the system can still be writing after cp returns
         echo "Odak was reset but could not be flashed - please drag and drop .uf2-file manually!"
         exit 1
     fi
