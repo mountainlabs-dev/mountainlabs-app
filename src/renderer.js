@@ -102,6 +102,14 @@ document.addEventListener('DOMContentLoaded', () => {
   };
   const MAX_CLI_LINES = 5000;
   const deviceSettings = { freq: null, type: null, lang: null, buzzer: null };
+  const SETTING_SELECTS = { 'set-freq': 'freq', 'set-type': 'type', 'set-lang': 'lang', 'set-buzzer': 'buzzer' };
+  // $SET_LANG values. `since`: the first firmware with that language, per board
+  const SCREEN_LANGUAGES = [
+    { value: '0', code: 'TR', name: 'Türkçe' },
+    { value: '1', code: 'EN', name: 'English' },
+    { value: '2', code: 'DE', name: 'Deutsch', since: { v1: '1.8.0', v2: '2.9.18' } },
+    { value: '3', code: 'JA', name: '日本語', since: { v1: '1.8.0', v2: '2.9.20' } },
+  ];
   const deviceMemory = new Map();  // device id -> { count, usedKb, totalKb, oldest, newest, chain, readAt }
   const integrity = new Map();     // device id -> result of the last check
   const verifying = new Set();     // devices being checked now
@@ -880,7 +888,7 @@ document.addEventListener('DOMContentLoaded', () => {
   
   /**
    * $GET_SETTINGS doubles as "are you ready?". Its lines:
-   *   Language: TR|EN   Meas Freq: 3|5|10 mins   Meas Type: Celcius - Meter|Farhenheit - Feet   Buzzer: ON|OFF
+   *   Language: TR|EN|DE|JA   Meas Freq: 3|5|10 mins   Meas Type: Celcius - Meter|Farhenheit - Feet   Buzzer: ON|OFF
    */
   async function readDeviceSettings(seq) {
     const line = (prefix) => waitForLine((l) => l.startsWith(prefix), DEVICE_READY_TIMEOUT_MS);
@@ -891,7 +899,8 @@ document.addEventListener('DOMContentLoaded', () => {
       Promise.all(others),
       new Promise((resolve) => setTimeout(() => resolve([null, null, null]), 2000)),
     ]);
-    deviceSettings.lang = /\bEN\b/.test(language) ? '1' : /\bTR\b/.test(language) ? '0' : null;
+    const code = language.slice('Language:'.length).trim();
+    deviceSettings.lang = SCREEN_LANGUAGES.find((l) => l.code === code)?.value ?? null;
     deviceSettings.freq = freq ? ({ 3: '0', 5: '1', 10: '2' })[(/(\d+)/.exec(freq) || [])[1]] ?? null : null;
     deviceSettings.type = type ? (/Celc|Cels/i.test(type) ? '0' : /Fahr|Farh/i.test(type) ? '1' : null) : null;
     deviceSettings.buzzer = buzzer ? (/ON/.test(buzzer) ? '0' : /OFF/.test(buzzer) ? '1' : null) : null;
@@ -899,9 +908,21 @@ document.addEventListener('DOMContentLoaded', () => {
     return true;
   }
   
+  /** Offer the languages the connected Odak has, and the one it is set to whatever its version. */
+  function renderScreenLanguages() {
+    const offered = SCREEN_LANGUAGES.filter((l) => !l.since || l.value === deviceSettings.lang
+      || (!!fw.version && !!l.since[fw.board] && compareVersions(fw.version, l.since[fw.board]) >= 0));
+    const select = byId('set-lang');
+    // Only when the list changes, so an open menu is not closed under the user
+    if (offered.map((l) => l.value).join() === [...select.options].map((o) => o.value).join()) return;
+    const value = select.value;
+    select.replaceChildren(...offered.map((l) => new Option(l.name, l.value)));
+    select.value = offered.some((l) => l.value === value) ? value : offered[0].value;
+  }
+
   function renderDeviceSettings() {
-    const map = { 'set-freq': 'freq', 'set-type': 'type', 'set-lang': 'lang', 'set-buzzer': 'buzzer' };
-    for (const [id, key] of Object.entries(map)) {
+    renderScreenLanguages();
+    for (const [id, key] of Object.entries(SETTING_SELECTS)) {
       const select = byId(id);
       const value = deviceSettings[key];
       select.disabled = !isConnected || value === null;
@@ -913,6 +934,7 @@ document.addEventListener('DOMContentLoaded', () => {
   async function writeDeviceSetting(select) {
     if (!isConnected) return;
     const seq = connectionSeq;
+    const wanted = select.value;
     const status = byId('set-status');
     status.className = 'muted small-text';
     status.textContent = t('Waiting for the device to finish what it is doing…');
@@ -922,10 +944,16 @@ document.addEventListener('DOMContentLoaded', () => {
         if (seq === connectionSeq) { status.className = 'small-text danger'; status.textContent = t('The device did not respond.'); }
         return;
       }
-      const sent = await window.api.sendCommand(`$${select.dataset.cmd},${select.value}`);
+      const sent = await window.api.sendCommand(`$${select.dataset.cmd},${wanted}`);
       if (!sent.success) throw new Error(sent.error || '');
-      await readDeviceSettings(seq);
+      const read = await readDeviceSettings(seq);
       if (seq !== connectionSeq) return;
+      const stored = deviceSettings[SETTING_SELECTS[select.id]];
+      if (!read || (stored !== null && stored !== wanted)) {
+        status.className = 'small-text danger';
+        status.textContent = read ? t('Odak did not accept this setting.') : t('The device did not respond.');
+        return;
+      }
       status.className = 'small-text success';
       status.textContent = t('Saved on Odak at {time}.', { time: new Date().toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' }) });
     } catch (error) {
@@ -2692,6 +2720,7 @@ document.addEventListener('DOMContentLoaded', () => {
       fw.board = null;
       fw.readState = reply === null ? 'no-reply' : 'unknown';
     }
+    renderDeviceSettings();   // the languages on offer depend on the version
     renderFirmware();
   }
   

@@ -884,4 +884,5 @@ export default {
   "Save calibration file…": "Kalibrasyon dosyası kaydet…",
   "Sensor": "Sensör",
   "After": "Sonra",
+  "Odak did not accept this setting.": "Odak bu ayarı kabul etmedi.",
 };

@@ -676,4 +676,5 @@ export default {
   "Save calibration file…": "Kalibrierungsdatei speichern …",
   "Sensor": "Sensor",
   "After": "Danach",
+  "Odak did not accept this setting.": "Odak hat diese Einstellung nicht übernommen.",
 };

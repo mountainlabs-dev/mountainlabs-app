@@ -74,7 +74,7 @@ Both answer with one line, for example `SPECS,board=v2,enclosure=WOOD,default=PL
 
 | Command | Description | Example |
 | --- | --- | --- |
-| SET_LANG | Set language (0=TR, 1=EN) | $SET_LANG,1 |
+| SET_LANG | Set language (0=TR, 1=EN, 2=DE, 3=JA). DE needs firmware 2.9.18 or 1.8.0, JA 2.9.20 or 1.8.0 | $SET_LANG,1 |
 | SET_FREQ | Set measurement frequency (0=3 min, 1=5 min, 2=10 min) | $SET_FREQ,1 |
 | SET_TYPE | Set measurement type (0=Celsius/Meter, 1=Fahrenheit/Feet) | $SET_TYPE,0 |
 | SET_BUZZER | Set buzzer (0=ON, 1=OFF) | $SET_BUZZER,0 |

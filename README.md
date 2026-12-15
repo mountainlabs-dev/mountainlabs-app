@@ -130,7 +130,7 @@ For detailed CLI documentation, refer to the [ODAK_CLI.md](./ODAK_CLI.md) file.
 
 ### Device Settings
 
-- **Language**: Turkish or English
+- **Language**: Turkish or English; German and Japanese with newer firmware
 - **Measurement Frequency**: 3, 5, or 10 minutes
 - **Measurement Type**: Celsius/Meter or Fahrenheit/Feet
 - **Buzzer**: Enable or disable sound alerts

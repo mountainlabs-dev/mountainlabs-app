@@ -677,4 +677,5 @@ export default {
   "Save calibration file…": "キャリブレーションファイルを保存…",
   "Sensor": "センサー",
   "After": "変更後",
+  "Odak did not accept this setting.": "Odakはこの設定を受け付けませんでした。",
 };
