@@ -463,6 +463,10 @@
             <select id="set-buzzer" class="select-ml" data-cmd="SET_BUZZER" disabled>
               <option value="0">On</option><option value="1">Off</option>
             </select></div>
+          <div class="setting-row"><label for="set-enclosure">Enclosure</label>
+            <select id="set-enclosure" class="select-ml" disabled>
+              <option value="" disabled selected>--</option><option value="PLA">Plastic (PLA)</option><option value="WOOD">Wood</option>
+            </select></div>
           <span class="muted small-text" id="set-status">Changes are written to Odak right away.</span>
         </section>
 
@@ -506,6 +510,7 @@
                 <button class="cmd-btn" data-cmd="GET_SETTINGS" data-immediate="true">GET_SETTINGS</button>
                 <button class="cmd-btn" data-cmd="PRINT_VERSION" data-immediate="true">PRINT_VERSION</button>
                 <button class="cmd-btn" data-cmd="GET_TIME" data-immediate="true">GET_TIME</button>
+                <button class="cmd-btn" data-cmd="GET_SPECS" data-immediate="true">GET_SPECS</button>
                 <button class="cmd-btn" data-cmd="DATA_STATUS" data-immediate="true">DATA_STATUS</button>
                 <button class="cmd-btn" data-cmd="SYS_RST" data-immediate="true">SYS_RST</button>
                 <button class="cmd-btn" data-cmd="EXIT" data-immediate="true">EXIT</button>
@@ -664,6 +669,25 @@
           <button type="submit" class="btn-ml primary" id="name-save">Save</button>
         </div>
       </form>
+    </div>
+  </div>
+
+  <!-- Asked once for an Odak that has no enclosure type stored -->
+  <div class="modal fade" id="enclosure-modal" tabindex="-1" aria-labelledby="enclosure-modal-title" aria-hidden="true" data-bs-backdrop="static" data-bs-keyboard="false">
+    <div class="modal-dialog modal-dialog-centered">
+      <div class="modal-content ml-modal">
+        <div class="modal-body p-4">
+          <h5 class="fw-semibold mb-2" id="enclosure-modal-title">Which enclosure does this Odak have?</h5>
+          <p class="text-muted mb-3">Odak warms up while it charges, and each enclosure warms up differently. The answer is stored on the device, so its readings stay right while charging.</p>
+          <div class="d-grid gap-2">
+            <button type="button" class="btn-ml" data-enclosure="PLA">Plastic (PLA)</button>
+            <button type="button" class="btn-ml" data-enclosure="WOOD">Wood</button>
+          </div>
+        </div>
+        <div class="modal-footer border-0 pt-0 px-4 pb-4">
+          <button type="button" class="link-btn" id="enclosure-skip">Not now</button>
+        </div>
+      </div>
     </div>
   </div>
 

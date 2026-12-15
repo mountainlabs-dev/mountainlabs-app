@@ -448,6 +448,17 @@ export default {
   "checking…": "確認中…",
   "no reply": "応答なし",
   "older firmware (no version command)": "古いファームウェア（バージョンコマンドなし）",
+
+  // ─── Enclosure type ───
+  "Enclosure": "ケース",
+  "Which enclosure does this Odak have?": "このOdakのケースはどれですか？",
+  "Odak warms up while it charges, and each enclosure warms up differently. The answer is stored on the device, so its readings stay right while charging.": "Odakは充電中に温まり、温まり方はケースによって異なります。回答はデバイスに保存され、充電中も測定値が正しく保たれます。",
+  "Plastic (PLA)": "プラスチック（PLA）",
+  "Wood": "木製",
+  "not set": "未設定",
+  "needs newer firmware": "新しいファームウェアが必要です",
+  "The enclosure type was not saved": "ケースの種類を保存できませんでした",
+
   "Device clock: not available in this firmware": "デバイスの時計：このファームウェアでは利用できません",
   "Device clock is not set": "デバイスの時計が設定されていません",
   "Device clock: {time}": "デバイスの時計：{time}",

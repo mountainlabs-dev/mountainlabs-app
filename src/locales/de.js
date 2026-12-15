@@ -447,6 +447,17 @@ export default {
   'checking…': 'prüfe …',
   'no reply': 'keine Antwort',
   'older firmware (no version command)': 'ältere Firmware (kein Versionsbefehl)',
+
+  // ─── Enclosure type ───
+  "Enclosure": "Gehäuse",
+  "Which enclosure does this Odak have?": "Welches Gehäuse hat dieser Odak?",
+  "Odak warms up while it charges, and each enclosure warms up differently. The answer is stored on the device, so its readings stay right while charging.": "Odak erwärmt sich beim Laden, und jedes Gehäuse erwärmt sich anders. Die Antwort wird auf dem Gerät gespeichert, damit die Messwerte auch beim Laden stimmen.",
+  "Plastic (PLA)": "Kunststoff (PLA)",
+  "Wood": "Holz",
+  "not set": "nicht festgelegt",
+  "needs newer firmware": "neuere Firmware nötig",
+  "The enclosure type was not saved": "Der Gehäusetyp wurde nicht gespeichert",
+
   'Device clock: not available in this firmware': 'Geräteuhr: in dieser Firmware nicht verfügbar',
   'Device clock is not set': 'Geräteuhr ist nicht gestellt',
   'Device clock: {time}': 'Geräteuhr: {time}',

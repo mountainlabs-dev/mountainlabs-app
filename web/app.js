@@ -57,6 +57,7 @@ function handleStatus(status) {
     runConnectTasks(connectionSeq);
   } else {
     connectionSeq++;
+    showEnclosure(null);
     $('clock-device').textContent = '';
     connectionStatus.innerHTML = status.lost
       ? '<span class="badge bg-warning text-dark"><i class="bi bi-hourglass-split me-1"></i> Device restarting / unplugged — waiting…</span>'
@@ -107,6 +108,53 @@ async function runConnectTasks(seq) {
   if (autoTimeToggle.checked) await setDeviceTime({ seq, alreadyReady: true });
   else await refreshDeviceTime(seq);
   if (seq === connectionSeq) await readDeviceSchedule({ seq, alreadyReady: true });
+  if (seq === connectionSeq) await readDeviceSpecs(seq);
+}
+
+// ─── Enclosure type ─────────────────────────────────────────────────────────
+// $GET_SPECS → "SPECS,board=v2,enclosure=UNSET,default=PLA,fw=2.9.22". UNSET after an update
+// from older firmware: ask, and save it with $SET_ENCLOSURE,<type>.
+const ENCLOSURE_NAMES = { PLA: 'Plastic (PLA)', WOOD: 'Wood', UNSET: 'not set' };
+let enclosure = null;
+
+function showEnclosure(type) {
+  enclosure = type;
+  $('info-enclosure').textContent = type === null ? '--' : ENCLOSURE_NAMES[type] ?? type;
+  $('enclosure-edit-btn').classList.toggle('d-none', type === null);
+  $('enclosure-ask').classList.toggle('d-none', type !== 'UNSET');
+}
+
+/** The enclosure in a SPECS line, or null. */
+function enclosureIn(reply) {
+  return /^SPECS,.*\benclosure=([A-Z0-9_]+)/.exec(reply || '')?.[1] ?? null;
+}
+
+async function readDeviceSpecs(seq) {
+  const reply = await link.request('$GET_SPECS', (l) => l.startsWith('SPECS,') || l.includes('Unknown command: GET_SPECS'), 5000);
+  if (seq !== connectionSeq) return;
+  showEnclosure(enclosureIn(reply));
+  if (reply?.includes('Unknown command')) $('info-enclosure').textContent = 'needs newer firmware';
+}
+
+async function saveEnclosure(type) {
+  if (!link.connected) return;
+  const seq = connectionSeq;
+  const before = enclosure;
+  showEnclosure(null);
+  $('info-enclosure').textContent = 'saving…';
+  const reply = (await waitForDeviceReady(seq))
+    ? await link.request(`$SET_ENCLOSURE,${type}`, (l) => /^(SPECS,|Enclosure not saved|Unknown enclosure)/.test(l), 5000)
+    : null;
+  if (seq !== connectionSeq) return;
+  const saved = enclosureIn(reply) === type;
+  showEnclosure(saved ? type : before);
+  if (!saved) displayError({ message: 'The enclosure type was not saved', details: reply || 'The device did not respond.' });
+}
+
+$('enclosure-edit-btn').addEventListener('click', () => $('enclosure-ask').classList.remove('d-none'));
+$('enclosure-skip').addEventListener('click', () => $('enclosure-ask').classList.add('d-none'));
+for (const button of document.querySelectorAll('[data-enclosure]')) {
+  button.addEventListener('click', () => saveEnclosure(button.dataset.enclosure));
 }
 
 /** Show the device's own clock ($GET_TIME). */
