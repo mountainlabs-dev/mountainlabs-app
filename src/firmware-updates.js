@@ -108,4 +108,4 @@ async function downloadFirmware(entry, dir, progress) {
   return file;
 }
 
-module.exports = { getManifest, downloadFirmware, manifestUrl };
+module.exports = { getManifest, downloadFirmware, manifestUrl, fetchWithTimeout };

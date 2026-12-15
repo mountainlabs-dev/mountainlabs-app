@@ -77,6 +77,7 @@ const TR = {
   'Odak Backup': 'Odak yedeği',
   'Import Odak Backup or History': 'Odak Yedeği veya Geçmişi İçe Aktar',
   'Odak Backup or History': 'Odak yedeği veya geçmişi',
+  'Save Support Report': 'Destek Raporunu Kaydet',
   'Export Console Output': 'Konsol Çıktısını Dışa Aktar',
   'Choose the RPI-RP2 drive': 'RPI-RP2 sürücüsünü seçin',
   'Odak is in update mode. Choose the RPI-RP2 drive to install the firmware.':
@@ -178,6 +179,7 @@ const DE = {
   'Odak Backup': 'Odak-Sicherung',
   'Import Odak Backup or History': 'Odak-Sicherung oder Verlauf importieren',
   'Odak Backup or History': 'Odak-Sicherung oder Verlauf',
+  'Save Support Report': 'Supportbericht speichern',
   'Export Console Output': 'Konsolenausgabe exportieren',
   'Choose the RPI-RP2 drive': 'RPI-RP2-Laufwerk wählen',
   'Odak is in update mode. Choose the RPI-RP2 drive to install the firmware.':
@@ -279,6 +281,7 @@ const JA = {
   'Odak Backup': 'Odakのバックアップ',
   'Import Odak Backup or History': 'Odakのバックアップまたは履歴を読み込む',
   'Odak Backup or History': 'Odakのバックアップまたは履歴',
+  'Save Support Report': 'サポートレポートを保存',
   'Export Console Output': 'コンソール出力を書き出す',
   'Choose the RPI-RP2 drive': 'RPI-RP2ドライブを選択',
   'Odak is in update mode. Choose the RPI-RP2 drive to install the firmware.':

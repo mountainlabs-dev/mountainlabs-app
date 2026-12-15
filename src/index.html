@@ -76,6 +76,13 @@
 
     <main class="content" id="content">
       <div id="error-message" class="error-toast" role="status" aria-live="polite"></div>
+      <div id="app-update" class="banner app-update d-none" role="status">
+        <span id="app-update-text"></span>
+        <span class="btn-row">
+          <a id="app-update-link" class="btn-ml primary small" target="_blank" rel="noopener">Download</a>
+          <button type="button" class="link-btn" id="app-update-later">Not now</button>
+        </span>
+      </div>
 
       <!-- ─── Today ─────────────────────────────────────────────────────── -->
       <section class="page" id="page-today" aria-labelledby="today-h">
@@ -149,6 +156,22 @@
               <h2>Air Coach</h2>
               <p class="body-text" id="today-coach-text"></p>
               <span class="muted" id="today-coach-count"></span>
+            </div>
+            <div class="panel d-none" id="today-bird">
+              <div class="panel-row"><h2>Bird</h2><span class="muted small-text" id="bird-title"></span></div>
+              <div class="bird">
+                <div class="bird-art" id="bird-art"></div>
+                <div class="bird-words">
+                  <b id="bird-head"></b>
+                  <span class="body-text" id="bird-text"></span>
+                  <div class="bird-hearts" id="bird-hearts">
+                    <span>Mood</span><span id="bird-mood" role="img"></span>
+                    <span>Health</span><span id="bird-health" role="img"></span>
+                  </div>
+                </div>
+              </div>
+              <div class="bird-track" aria-hidden="true"><div id="bird-bar"></div></div>
+              <span class="muted small-text" id="bird-growth"></span>
             </div>
             <div class="panel notice-warm d-none" id="today-charging">
               <h2>Charging</h2>
@@ -471,6 +494,15 @@
           <span class="muted small-text" id="set-status">Changes are written to Odak right away.</span>
         </section>
 
+        <section class="panel">
+          <h2>Support report</h2>
+          <span class="body-text">If Odak misbehaves, save this report and send the file to Mountain Labs with a few words about the problem. It holds the serial number, firmware version, settings, calibration, diagnostics and last reading of the connected Odak. Your name, device names and measurement history are not in it.</span>
+          <div class="btn-row">
+            <button type="button" class="btn-ml small" id="support-save">Save support report…</button>
+            <span class="small-text" id="support-status" role="status"></span>
+          </div>
+        </section>
+
         <section class="panel advanced">
           <details class="adv" id="adv-calibration">
             <summary><span><b>Calibration</b><small>Offset and multiplier per sensor</small></span><i class="bi bi-chevron-right"></i></summary>
@@ -654,10 +686,15 @@
             <input type="text" id="settings-name" class="input-ml" maxlength="40" placeholder="Your name"></div>
           <div class="setting-row"><span>Archive</span>
             <button type="button" class="link-btn" id="settings-archive">Change in Archive</button></div>
+          <div class="setting-row"><label for="settings-alerts">Air alerts on this computer<small>A notification when CO₂, dust or TVOC turns Poor while Odak is connected</small></label>
+            <input type="checkbox" id="settings-alerts" class="form-check-input"></div>
           <div class="setting-row win-only"><label for="settings-tray">Keep running in the notification area when the window is closed</label>
             <input type="checkbox" id="settings-tray" class="form-check-input"></div>
           <div class="setting-row win-only" id="settings-login-row"><label for="settings-login">Start with Windows</label>
             <input type="checkbox" id="settings-login" class="form-check-input"></div>
+          <div class="setting-row"><span id="settings-version"></span>
+            <button type="button" class="link-btn" id="settings-check">Check for updates</button></div>
+          <span class="muted small-text" id="settings-check-result" role="status"></span>
         </div>
       </div>
     </div>

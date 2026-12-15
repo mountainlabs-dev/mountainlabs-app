@@ -2,7 +2,7 @@
 
 *English: [PRIVACY.md](PRIVACY.md)*
 
-Son güncelleme: 6 Kasım 2026
+Son güncelleme: 15 Aralık 2026
 
 Bu politika, Mountain Labs Teknoloji AŞ'nin ("Mountain Labs") Odak hava kalitesi monitörü için
 geliştirdiği Mountain Labs masaüstü uygulamasını (önceki adıyla *Odak Air Quality Monitor*) kapsar:
@@ -26,6 +26,10 @@ kalır:
   bilgisayarınızda saklar.
 - **Odak'ınızın kalibrasyonu** da aynı yere kopyalanır; böylece yazılım güncellemesinden sonra geri
   yüklenebilir. Yalnızca siz bir dosyaya kaydedip o dosyayı gönderirseniz bilgisayarınızdan çıkar.
+- **Destek raporu**, kendinizin kaydettiği bir metin dosyasıdır. Uygulama ve yazılım sürümünü,
+  bilgisayarınızın işletim sistemini ve Odak'ınızın seri numarasını, ayarlarını, kalibrasyonunu,
+  tanılama bilgilerini ve son ölçümünü içerir. Uygulama bu dosyayı göndermez; yalnızca siz
+  gönderirseniz bilgisayarınızdan çıkar.
 
 ## Uygulamanın yapmadıkları
 
@@ -33,9 +37,10 @@ kalır:
 - Analiz, hata raporlama, reklam veya izleme araçları kullanmaz.
 - Hesap oluşturmaz. İstediği tek kişisel bilgi adınızdır; bu isteğe bağlıdır ve bilgisayarınızda
   kalır.
-- İnternete yalnızca Odak yazılım güncellemelerini denetlemek ve indirmek için bağlanır: yazılım
-  listesini okur ve siz bir güncellemeyi onayladığınızda yazılım dosyasını Mountain Labs'in
-  GitHub'daki yayın sayfasından indirir. Bu istekler kişisel veri veya cihaz verisi içermez; her
+- İnternete yalnızca güncellemeleri denetlemek ve Odak yazılımını indirmek için bağlanır: yazılım
+  listesini ve (uygulama mağazasından kurulmadıysa) uygulama sürümlerinin listesini okur; siz bir
+  yazılım güncellemesini onayladığınızda dosyayı Mountain Labs'in GitHub'daki yayın sayfasından
+  indirir. Bu istekler kişisel veri veya cihaz verisi içermez; her
   indirmede olduğu gibi sunucu IP adresinizi görür.
 - Kendiniz tıkladığınız bağlantılar (örneğin *Yardım → Mountain Labs Web Sitesi*) web
   tarayıcınızda açılır.

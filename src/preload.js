@@ -17,6 +17,9 @@ contextBridge.exposeInMainWorld('api', {
   exportArchive: (meta) => ipcRenderer.invoke('archive-export', meta),
   setTrayStatus: (text) => ipcRenderer.send('tray-status', text),
   quitReady: () => ipcRenderer.send('quit-ready'),
+  notify: (notification) => ipcRenderer.send('notify', notification),   // { title, body }
+  appVersions: () => ipcRenderer.invoke('app-versions'),
+  saveSupportReport: (content) => ipcRenderer.invoke('support-report-save', content),
   // Menu, tray and quit: { name: 'page' | 'sync' | 'export' | 'settings' | 'quit', data }
   onAppCommand: (callback) => {
     ipcRenderer.on('app-command', (event, data) => callback(data));

@@ -2,7 +2,7 @@
 
 *Türkçe: [PRIVACY.tr.md](PRIVACY.tr.md)*
 
-Last updated: 6 November 2026
+Last updated: 15 December 2026
 
 This policy covers the Mountain Labs desktop app for the Odak air quality monitor (previously
 called *Odak Air Quality Monitor*), by Mountain Labs Teknoloji AŞ ("Mountain Labs"), on macOS (Mac
@@ -23,6 +23,9 @@ The app talks to your Odak device over its USB cable. Everything it reads stays 
   computer.
 - **The calibration of your Odak** is copied to the same place, so it can be put back after a firmware
   update. It leaves your computer only if you save it to a file and send that file yourself.
+- **The support report** is a text file you save yourself. It holds the app and firmware version, your
+  computer's operating system, and the serial number, settings, calibration, diagnostics and last
+  reading of your Odak. The app never sends it; it leaves your computer only if you send it.
 
 ## What the app does not do
 
@@ -30,9 +33,9 @@ The app talks to your Odak device over its USB cable. Everything it reads stays 
 - It does not use analytics, crash reporting, advertising or tracking.
 - It does not create accounts. The only personal detail it asks for is your name, which is optional
   and stays on your computer.
-- It connects to the internet only to check for and download Odak firmware updates: it reads
-  the firmware list and, when you agree to an update, downloads the firmware file from
-  Mountain Labs' release page on GitHub. These requests carry no personal data or device data;
+- It connects to the internet only to check for updates and download Odak firmware: it reads the
+  firmware list and (unless an app store installed it) the list of app versions, and, when you agree
+  to a firmware update, downloads the file from Mountain Labs' release page on GitHub. These requests carry no personal data or device data;
   like any download, the server sees your IP address.
 - Links you click yourself (for example *Help → Mountain Labs Website*) open in your web browser.
 

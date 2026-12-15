@@ -65,6 +65,15 @@ The workflow then:
 - uploads the snap to the Snap Store **edge** channel (once the secret exists),
 - drafts a GitHub release with all files attached.
 
+Then publish the drafted release on GitHub, **not** as a pre-release. That is what tells people: apps
+installed from GitHub check the releases of this repository once a day and show *"Mountain Labs 0.6.0
+is available"* with a link to the release page. Drafts and pre-releases are not announced, so a
+pre-release can be tried by testers first. Apps from the Microsoft Store, the Snap Store and the Mac
+App Store don't check; the stores update them.
+
+When a firmware needs a newer app (as 2.9.24 / 1.8.5 do, for the enclosure type), publish the app
+first and add the firmware to `firmware/firmware.json` afterwards.
+
 You can also run it by hand: Actions → Build and release → Run workflow (builds only, no upload).
 
 ### Without GitHub Actions (on a Mac or a Windows PC)

@@ -5,6 +5,8 @@ import { PHASES, samplesFromHistory, samplesFromSeries, parseImportFile, parseCa
 import { TodayView } from './modules/today.js';
 import { AnalysisView } from './modules/analysis.js';
 import { LimitsView, openLimits } from './modules/limits.js';
+import { AirAlerts } from './modules/alerts.js';
+import { BirdView, parsePet, isPetLine, endsPet } from './modules/bird.js';
 import {
   FILE_SCHEMA as CALIBRATION_SCHEMA, parseCalibrationLine, parseCalibrationFile, isComplete, isSetReply, differences,
   calibrationState, commandsFor, erasesCalibration, sameDevice,
@@ -69,6 +71,8 @@ document.addEventListener('DOMContentLoaded', () => {
   
   // Connection lifecycle state
   let connectionSeq = 0;          // bumps on every (re)connect/disconnect so stale startup tasks stop
+  let connectTasks = Promise.resolve();   // what runs after connecting (settings, clock, sync …)
+  let connectTasksDone = false;
   let lastConnectedPort = null;   // port to come back to after the device restarts or is replugged
   let reconnectWanted = false;    // true after an unexpected loss of the device
   let reconnecting = false;       // a reconnect attempt is in progress
@@ -76,8 +80,10 @@ document.addEventListener('DOMContentLoaded', () => {
   let expectingClose = false;     // the user asked to disconnect
   let firmwareUpdating = false;   // the flash script owns the port
   const lineWaiters = new Set();  // pending request() calls waiting for a reply line
+  const lineListeners = new Set(); // collectLines() calls taking in everything Odak says
   let historyDump = null;         // history download in progress ($DATA_DUMP)
   let quietCareLog = false;       // Air Coach log download in progress ($CARE_LOG)
+  let quietPet = false;           // the app itself asked for $PET: keep it out of the console
   const skippedPorts = new Set(); // Odak ports the user disconnected by hand: not reconnected until replugged
   let autoConnecting = false;
   let appReady = false;           // auto-connect waits for the first-start questions
@@ -137,6 +143,15 @@ document.addEventListener('DOMContentLoaded', () => {
       showPage('archive');
     });
     byId('settings-tray').addEventListener('change', (event) => window.api.setSettings({ closeToTray: event.target.checked }));
+    byId('settings-alerts').addEventListener('change', (event) => {
+      try { localStorage.setItem(ALERTS_KEY, String(event.target.checked)); } catch (e) { /* ignore */ }
+    });
+    byId('settings-check').addEventListener('click', () => checkAppUpdate({ asked: true }));
+    byId('app-update-later').addEventListener('click', () => {
+      appUpdateDismissed = byId('app-update').dataset.version;
+      byId('app-update').classList.add('d-none');
+    });
+    byId('support-save').addEventListener('click', saveSupportReport);
     byId('settings-login').addEventListener('change', (event) => window.api.setSettings({ openAtLogin: event.target.checked }));
     
     // Port selection and connection
@@ -306,7 +321,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     byId('content').scrollTop = 0;
     // Charts need a visible canvas
-    if (page === 'today') { renderToday(); todayView.renderChart(); }
+    if (page === 'today') { renderToday(); todayView.renderChart(); readBird(connectionSeq); }
     if (page === 'analyses') analysisView.render();
     if (page === 'plan') renderScheduleVisuals();
     if (page === 'archive') renderArchive();
@@ -318,6 +333,10 @@ document.addEventListener('DOMContentLoaded', () => {
   
   function openSettings() {
     byId('settings-name').value = userName() || '';
+    byId('settings-alerts').checked = alertsOn();
+    byId('settings-version').textContent = t('Version {version}', { version: appInfo.version || '—' });
+    byId('settings-check').classList.toggle('d-none', !!appInfo.fromStore);
+    byId('settings-check-result').textContent = appInfo.fromStore ? t('The app store keeps this app up to date.') : '';
     byId('settings-tray').checked = !!appInfo.closeToTray;
     byId('settings-login').checked = !!appInfo.openAtLogin;
     byId('settings-login-row').classList.toggle('d-none', !!appInfo.store);
@@ -697,7 +716,11 @@ document.addEventListener('DOMContentLoaded', () => {
     addToCliOutput(t('Connected to {path}', { path }), 'cli-command');
     deviceIdentified = identifyDevice(path);
     renderShell();
-    runConnectTasks(connectionSeq);
+    const seq = connectionSeq;
+    connectTasksDone = false;
+    connectTasks = runConnectTasks(seq)
+      .catch((error) => console.error('After connecting:', error))
+      .finally(() => { if (seq === connectionSeq) connectTasksDone = true; });
   }
   
   async function disconnectPort() {
@@ -754,6 +777,8 @@ document.addEventListener('DOMContentLoaded', () => {
     setTimeBtn.disabled = true;
     setScheduleStatus('');
     todayView.clearLive();
+    birdView.show(null);
+    lastReading = null;
     for (const key of Object.keys(deviceSettings)) deviceSettings[key] = null;
     showEnclosure(null);
     setCalibrationStatus('');
@@ -879,6 +904,27 @@ document.addEventListener('DOMContentLoaded', () => {
     return reply;
   }
   
+  /**
+   * Send a command whose answer has no fixed end and return its lines: everything but the
+   * measurements, until Odak has been quiet for a moment. [] when it does not answer.
+   */
+  function collectLines(command, timeoutMs = 6000) {
+    return new Promise((resolve) => {
+      const lines = [];
+      let timer = null;
+      const done = () => { lineListeners.delete(listen); resolve(lines); };
+      const listen = (line) => {
+        if (line.startsWith('{')) return;
+        lines.push(line);
+        clearTimeout(timer);
+        timer = setTimeout(done, 700);
+      };
+      timer = setTimeout(done, timeoutMs);
+      lineListeners.add(listen);
+      window.api.sendCommand(command).then((sent) => { if (!sent.success) { clearTimeout(timer); done(); } });
+    });
+  }
+  
   // ─── Startup tasks after connecting ─────────────────────────────────────────
   // Wait until the device is reading commands (it ignores them while booting or measuring)
   async function waitForDeviceReady(seq) {
@@ -988,6 +1034,7 @@ document.addEventListener('DOMContentLoaded', () => {
     else await refreshDeviceTime(seq);
     if (seq === connectionSeq) await readDeviceSchedule({ seq, alreadyReady: true });
     if (seq === connectionSeq) await readDeviceSpecs(seq);
+    if (seq === connectionSeq) await readBird(seq, { connecting: true });
     // Bring the archive up to date, then keep it so while connected
     await deviceIdentified;
     if (seq === connectionSeq) await syncNow({ quiet: true });
@@ -1001,6 +1048,7 @@ document.addEventListener('DOMContentLoaded', () => {
   // "Not now" is remembered until the app restarts; Device > Settings can change it at any time.
   const enclosureSkipped = new Set();
   let enclosure = null;              // as last read from the connected device; null = unknown
+  let enclosureDefault = null;       // the type whose values its firmware uses while none is set
   let closeEnclosureDialog = () => {};
   
   function showEnclosure(type, placeholder = '--') {
@@ -1009,7 +1057,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const known = !!type && type !== 'UNSET';
     // A type this version of the app does not know yet: show it under its own name
     if (known && ![...select.options].some((o) => o.value === type)) select.add(new Option(type, type));
-    select.options[0].textContent = type === 'UNSET' ? t('not set') : placeholder;
+    const using = [...select.options].find((o) => o.value && o.value === enclosureDefault)?.textContent;
+    select.options[0].textContent = type !== 'UNSET' ? placeholder : using ? t('not set, using {enclosure}', { enclosure: using }) : t('not set');
     select.value = known ? type : '';
     select.disabled = type === null;
   }
@@ -1022,6 +1071,7 @@ document.addEventListener('DOMContentLoaded', () => {
   async function readDeviceSpecs(seq) {
     const reply = await request('$GET_SPECS', (l) => l.startsWith('SPECS,') || l.includes('Unknown command: GET_SPECS'), 5000);
     if (seq !== connectionSeq) return;
+    enclosureDefault = /^SPECS,.*\bdefault=([A-Z0-9_]+)/.exec(reply || '')?.[1] ?? null;
     showEnclosure(enclosureIn(reply), reply?.includes('Unknown command') ? t('needs newer firmware') : '--');
   }
   
@@ -2586,10 +2636,12 @@ document.addEventListener('DOMContentLoaded', () => {
   // Data Processing
   function processSerialData(data) {
     deliverToWaiters(data);
+    for (const listen of [...lineListeners]) listen(data);
     
     // History rows go to the download, not the console
     if (historyDump && collectHistoryLine(data)) return;
     if (quietCareLog && !data.startsWith('{')) return;
+    if (quietPet && (isPetLine(data) || data.includes('Unknown command: PET'))) return;
     if (quietCalibration && (parseCalibrationLine(data) || data.startsWith('BME_BASE = '))) return;
     
     // The main process writes the line to the log file; count it here
@@ -2617,8 +2669,10 @@ document.addEventListener('DOMContentLoaded', () => {
   function updateSensorReadings(data) {
     const n = (v) => (v === undefined || v === null || Number.isNaN(Number(v)) ? NaN : Number(v));
     if (Number.isFinite(n(data.batteryV))) infoBatteryV.textContent = `${n(data.batteryV).toFixed(2)} V`;
-    if (!connectedDevice || connectedDevice.id !== viewedDevice || importedFile) return;
-    todayView.setLive({
+    // Firmware from 2.9.23 / 1.8.2 on takes the charger's heat out and reports it as heat_rise. Older
+    // firmware does not say whether it charges: plugged in and not full means it does.
+    const heatRise = n(data.heat_rise);
+    const reading = {
       t: Date.now(),
       co2: n(data.co2),
       pm1: n(data.pm1),
@@ -2631,9 +2685,115 @@ document.addEventListener('DOMContentLoaded', () => {
       elevation: n(data.elevation),
       aqi: n(data.aqi),
       battery: n(data.battery),
-      charging: data.charging === true || data.charging === 1,
-    });
+      charging: !Number.isFinite(heatRise) && n(data.battery) < 100,
+      heatRise,
+    };
+    lastReading = { at: new Date(), line: JSON.stringify(data) };
+    alertAbout(reading);
+    if (currentPage === 'today') readBird(connectionSeq);
+    if (!connectedDevice || connectedDevice.id !== viewedDevice || importedFile) return;
+    todayView.setLive(reading);
     if (currentPage === 'today') renderToday();
+  }
+  
+  // ─── Air alerts (modules/alerts.js) ─────────────────────────────────────────
+  const ALERTS_KEY = 'odak.airAlerts';
+  const airAlerts = new AirAlerts();
+  let alertsFor = null;             // the device the alerts are about
+  let lastReading = null;           // { at, line } for the support report
+  
+  function alertsOn() {
+    try { return localStorage.getItem(ALERTS_KEY) !== 'false'; } catch (e) { return true; }
+  }
+  
+  function alertAbout(reading) {
+    if (connectedDevice && connectedDevice.id !== alertsFor) {
+      alertsFor = connectedDevice.id;
+      airAlerts.reset();
+    }
+    const alert = airAlerts.check(reading);
+    if (!alert || !alertsOn()) return;
+    const name = connectedDevice ? deviceLabel(connectedDevice.id, connectedDevice.name) : 'Odak';
+    window.api.notify({ title: alert.title, body: `${name}: ${alert.body}` });
+  }
+  
+  // ─── Bird (modules/bird.js) ─────────────────────────────────────────────────
+  const birdView = new BirdView(byId('today-bird'));
+  const BIRD_EVERY_MS = 60 * 1000;
+  let birdReadAt = 0;
+  let birdUnknownSeq = -1;          // the connection whose firmware has no $PET
+  
+  /** Read the bird of the connected Odak, unless it is busy or was just read. */
+  async function readBird(seq, { connecting = false } = {}) {
+    if (!isConnected || seq !== connectionSeq || quietPet || seq === birdUnknownSeq) return;
+    if (!connecting && (!connectTasksDone || Date.now() - birdReadAt < BIRD_EVERY_MS)) return;
+    if (historySync || fw.busy || firmwareUpdating || calibrationJobs || reportBusy) return;
+    quietPet = true;
+    const lines = [];
+    const listen = (line) => { if (isPetLine(line)) lines.push(line); };
+    lineListeners.add(listen);
+    try {
+      // Odak answers when its measurement and screen update are done
+      const end = await request('$PET', endsPet, 45000);
+      if (end === null || seq !== connectionSeq) return;
+      birdReadAt = Date.now();
+      if (!isPetLine(end)) birdUnknownSeq = seq;
+      birdView.show(parsePet(lines));
+    } finally {
+      lineListeners.delete(listen);
+      quietPet = false;
+    }
+  }
+  
+  // ─── Support report ─────────────────────────────────────────────────────────
+  // A text file for Mountain Labs, in English. The app never sends it: the user does.
+  const REPORT_COMMANDS = ['$PRINT_VERSION', '$GET_SPECS', '$GET_TIME', '$DATA_STATUS', '$CAL_PRINT', '$PET', '$DIAG'];
+  let reportBusy = false;
+  
+  async function saveSupportReport() {
+    if (reportBusy) return;
+    const button = byId('support-save');
+    const status = byId('support-status');
+    const say = (text, kind = 'muted') => { status.className = `small-text ${kind}`; status.textContent = text; };
+    reportBusy = true;
+    button.disabled = true;
+    try {
+      say(isConnected ? t('Reading Odak. This can take a minute or two…') : '');
+      const result = await window.api.saveSupportReport(await buildSupportReport());
+      if (result.success) say(t('Saved to {file}', { file: result.filePath }), 'success');
+      else say(result.canceled ? '' : t('Could not save the report: {error}', { error: result.error }), 'danger');
+    } finally {
+      reportBusy = false;
+      button.disabled = false;
+    }
+  }
+  
+  async function buildSupportReport() {
+    const port = knownPorts.find((p) => p.path === lastConnectedPort);
+    const out = [
+      'Mountain Labs support report',
+      `Created   ${new Date().toISOString()} (UTC offset ${-new Date().getTimezoneOffset()} min)`,
+      `App       ${appInfo.version || '?'}${appInfo.fromStore ? ' (store)' : ''}, language ${lang}`,
+      `Computer  ${appInfo.system || platform}`,
+      `USB       ${knownPorts.map((p) => `${p.path.split('/').pop()} ${p.vendorId || '-'}:${p.productId || '-'}`).join(', ') || 'no serial ports'}`,
+    ];
+    if (!isConnected) return `${[...out, 'Odak      not connected'].join('\n')}\n`;
+    
+    out.push(`Odak      connected, serial number ${port?.serialNumber || '-'}`);
+    if (lastReading) out.push('', `== Last reading, ${lastReading.at.toISOString()}`, lastReading.line);
+    const seq = connectionSeq;
+    await connectTasks;                                     // not in between the app's own questions
+    if (historySync) await historySync.catch(() => {});
+    await calibrationTask;
+    while (quietPet) await new Promise((resolve) => setTimeout(resolve, 200));
+    const settings = seq === connectionSeq ? await collectLines('$GET_SETTINGS', DEVICE_READY_TIMEOUT_MS) : [];
+    out.push('', '== $GET_SETTINGS', ...(settings.length ? settings : ['no answer']));
+    for (const command of settings.length ? REPORT_COMMANDS : []) {
+      if (seq !== connectionSeq) { out.push('', 'Odak was disconnected here'); break; }
+      const lines = await collectLines(command);
+      out.push('', `== ${command}`, ...(lines.length ? lines : ['no answer']));
+    }
+    return `${out.join('\n')}\n`;
   }
   
   // Data Logging Functions
@@ -2673,6 +2833,31 @@ document.addEventListener('DOMContentLoaded', () => {
       displayError({ message: t('Logging error'), details: error.message });
       loggingToggle.checked = false;
     }
+  }
+  
+  // ─── New versions of the app ────────────────────────────────────────────────
+  let appUpdateDismissed = null;    // the version answered "Not now" (until the app restarts)
+  
+  /** Show a line at the top when GitHub has a newer version. `asked`: the user clicked "Check for updates". */
+  async function checkAppUpdate({ asked = false } = {}) {
+    if (appInfo.fromStore || !appInfo.version) return;
+    const answer = byId('settings-check-result');
+    if (asked) answer.textContent = t('Checking for updates…');
+    const result = await window.api.appVersions();
+    if (!result.success) {
+      if (asked) answer.textContent = t('Could not check for updates: {error}', { error: result.error });
+      return;
+    }
+    const newest = result.versions.reduce((a, b) => (!a || compareVersions(b.version, a.version) > 0 ? b : a), null);
+    const newer = !!newest && compareVersions(newest.version, appInfo.version) > 0;
+    if (asked) answer.textContent = newer ? t('Version {version} is available.', { version: newest.version }) : t('You have the latest version.');
+    if (asked) appUpdateDismissed = null;
+    const banner = byId('app-update');
+    banner.classList.toggle('d-none', !newer || appUpdateDismissed === newest.version);
+    if (!newer) return;
+    banner.dataset.version = newest.version;
+    byId('app-update-text').textContent = t('Mountain Labs {version} is available. You have {installed}.', { version: newest.version, installed: appInfo.version });
+    byId('app-update-link').href = newest.url;
   }
   
   // ─── Firmware updates ───────────────────────────────────────────────────────
@@ -3164,6 +3349,8 @@ document.addEventListener('DOMContentLoaded', () => {
       await openArchive().catch(() => {});
     }
     appReady = true;
+    checkAppUpdate();
+    setInterval(checkAppUpdate, 24 * 60 * 60 * 1000);
     refreshPorts();   // the list sent at start-up can arrive before this page listens; this also auto-connects
   }
   

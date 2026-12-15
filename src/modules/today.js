@@ -76,7 +76,7 @@ export class TodayView {
     this.el = el;
     this.samples = [];
     this.care = [];
-    this.live = null;          // latest live reading { t, co2, ... , charging }
+    this.live = null;          // latest live reading { t, co2, ... , charging, heatRise }
     this.liveSamples = [];     // live readings not yet in the archive
     this.chart = null;
     this.range = localStorage.getItem(RANGE_KEY) || '6h';
@@ -218,7 +218,9 @@ export class TodayView {
 
   renderCards() {
     const now = this.latest();
+    // Warm from charging: older firmware shows it as measured; newer firmware takes the heat out and says how much
     const charging = !!(this.live && this.live.charging);
+    const corrected = this.live && this.live.heatRise >= 0.1 ? this.live.heatRise : 0;
     this.el.charging.classList.toggle('d-none', !charging);
     const today = this.todaySamples();
     const maxToday = (metric) => {
@@ -234,8 +236,8 @@ export class TodayView {
       { metric: 'co2', label: 'CO₂', digits: 0, unit: 'ppm', note: maxToday('co2') !== null ? t('Highest today {value} ppm', { value: num(maxToday('co2')) }) : '' },
       { metric: 'pm25', label: 'PM2.5', digits: 0, unit: 'µg/m³', note: now && Number.isFinite(now.pm1) ? `PM1 ${num(now.pm1)} · PM10 ${num(now.pm10)}` : '' },
       { metric: 'voc', label: 'TVOC', digits: 2, unit: 'mg/m³', note: '' },
-      { metric: 'temp', label: t('Temperature'), digits: 1, unit: '°C', note: charging ? t('Charging warms Odak: may read high') : '' },
-      { metric: 'hum', label: t('Humidity'), digits: 0, unit: t('relative'), note: charging ? t('Charging warms Odak: may read low') : t('{range} is comfortable', { range: lang === 'tr' ? '%40–60' : lang === 'de' ? '40–60 %' : '40–60%' }) },
+      { metric: 'temp', label: t('Temperature'), digits: 1, unit: '°C', note: charging ? t('Charging warms Odak: may read high') : corrected ? t('Corrected for charging: {value} °C', { value: `−${num(corrected, 1)}` }) : '' },
+      { metric: 'hum', label: t('Humidity'), digits: 0, unit: t('relative'), note: charging ? t('Charging warms Odak: may read low') : corrected ? t('Corrected for charging') : t('{range} is comfortable', { range: lang === 'tr' ? '%40–60' : lang === 'de' ? '40–60 %' : '40–60%' }) },
       { metric: 'pressure', label: t('Pressure'), digits: 0, unit: 'hPa', note: altitude },
     ];
     this.el.metrics.replaceChildren(...cards.map((c) => {

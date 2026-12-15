@@ -789,3 +789,22 @@ body.platform-win .win-only { display: flex; }
 .ar-top { align-items: start; }
 .link-btn.danger { color: #A23B2A; }
 .link-btn.danger:disabled { color: var(--muted); opacity: 0.6; }
+
+/* ─── New version of the app ───────────────────────────────────────────────── */
+.app-update { margin: 14px 36px 0; max-width: none; padding: 10px 14px; }
+a.btn-ml { display: inline-flex; align-items: center; text-decoration: none; }
+.setting-row label:has(small) { flex: 1; }
+.setting-row label small { display: block; font-size: 12px; font-weight: 400; color: var(--muted); }
+
+/* ─── Bird (modules/bird.js) ───────────────────────────────────────────────── */
+.bird { display: flex; align-items: center; gap: 16px; }
+.bird-art { flex: 0 0 132px; line-height: 0; }
+.bird-art svg { width: 100%; height: auto; }
+.bird-words { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.bird-words b { font-size: 16px; }
+.bird-hearts { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; align-items: center; margin-top: 6px; font-size: 13px; color: var(--text-2); }
+.heart { display: inline-block; margin-right: 3px; line-height: 0; vertical-align: middle; }
+.heart path { fill: none; stroke: #B9B5A8; stroke-width: 1.6; }
+.heart.on path { fill: #C9534A; stroke: #C9534A; }
+.bird-track { height: 6px; border-radius: 3px; background: var(--row-line); overflow: hidden; }
+.bird-track div { height: 100%; border-radius: 3px; background: var(--brand); }

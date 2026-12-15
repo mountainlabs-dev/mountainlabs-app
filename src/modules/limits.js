@@ -5,7 +5,7 @@
  * Open it from anywhere with: document.dispatchEvent(new CustomEvent('odak:limits', { detail: 'co2' }))
  */
 
-import { t, locale } from '../i18n.js';
+import { t, locale, sentences } from '../i18n.js';
 import { LEVELS, escapeHtml } from './insights.js';
 
 const n = (value, digits = 0) => value.toLocaleString(locale, { minimumFractionDigits: digits, maximumFractionDigits: digits, useGrouping: false });
@@ -25,6 +25,11 @@ const SOURCES = {
 
 const pm = (a, b, c) => [[0, `≤ ${n(a)}`], [1, `${n(a)} – ${n(b, b % 1 ? 1 : 0)}`], [2, `${n(b, b % 1 ? 1 : 0)} – ${n(c)}`], [3, `> ${n(c)}`]];
 
+const CHARGING_NOTE = sentences(
+  t('While Odak charges, its case warms up: temperature can read higher and humidity lower than the room.'),
+  t('Firmware 2.9.23 and 1.8.2 or later corrects this.'),
+);
+
 // rows: [level 0-3, range] for pollutants; [tone, label, range] for climate
 export const LIMITS = {
   iaq: { label: 'IAQ', unit: '', rows: [[0, '0 – 50'], [1, '51 – 99'], [2, '100 – 500']], note: t('The highest of CO₂, PM2.5, PM10 and TVOC.'), sources: [] },
@@ -32,8 +37,8 @@ export const LIMITS = {
   pm25: { label: 'PM2.5 · PM1', unit: 'µg/m³', rows: pm(15, 37.5, 75), sources: ['who2021'] },
   pm10: { label: 'PM10', unit: 'µg/m³', rows: pm(45, 75, 150), sources: ['who2021'] },
   voc: { label: 'TVOC', unit: 'mg/m³', rows: [[0, `≤ ${n(0.5, 2)}`], [1, `${n(0.51, 2)} – ${n(0.95, 2)}`], [2, `> ${n(0.95, 2)}`]], sources: ['reset', 'well', 'ubaAir'] },
-  temp: { label: t('Temperature'), unit: '°C', climate: [['mid', t('Too cool'), '< 18'], ['good', t('Comfortable'), '18 – 26'], ['mid', t('Too warm'), '> 26']], note: t('While Odak charges, its case warms up: temperature can read higher and humidity lower than the room.'), sources: ['whoHousing', 'asrA35'] },
-  hum: { label: t('Humidity'), unit: '%', climate: [['mid', t('Too dry'), '< 30'], ['good', t('Comfortable'), '30 – 60'], ['mid', t('Damp'), '> 60']], note: t('While Odak charges, its case warms up: temperature can read higher and humidity lower than the room.'), sources: ['ubaMould'] },
+  temp: { label: t('Temperature'), unit: '°C', climate: [['mid', t('Too cool'), '< 18'], ['good', t('Comfortable'), '18 – 26'], ['mid', t('Too warm'), '> 26']], note: CHARGING_NOTE, sources: ['whoHousing', 'asrA35'] },
+  hum: { label: t('Humidity'), unit: '%', climate: [['mid', t('Too dry'), '< 30'], ['good', t('Comfortable'), '30 – 60'], ['mid', t('Damp'), '> 60']], note: CHARGING_NOTE, sources: ['ubaMould'] },
 };
 LIMITS.pm1 = LIMITS.pm25;
 

@@ -2,12 +2,14 @@
 const { app, BrowserWindow, ipcMain, dialog, Menu, shell, Tray, Notification } = require('electron');
 const path = require('path');
 const fs = require('fs');
+const os = require('os');
 const { SerialPort } = require('serialport');
 const { ReadlineParser } = require('@serialport/parser-readline');
 const { spawn } = require('child_process');
 const { flashLinux } = require('./linux-flash');
 const { flashMac } = require('./mac-flash');
 const firmwareUpdates = require('./firmware-updates');
+const appUpdates = require('./app-updates');
 const historyDb = require('./history-db');
 const appConfig = require('./app-config');
 const i18n = require('./main-i18n');
@@ -112,6 +114,7 @@ const createWindow = ({ hidden = false } = {}) => {
   });
   mainWindow.on('closed', () => { mainWindow = null; });
   for (const name of ['show', 'hide']) mainWindow.on(name, () => createMenu());
+  openNewWindowsExternally(mainWindow);
   mainWindow.loadFile(path.join(__dirname, 'index.html'));
 
   // Developer items only in development (see createMenu)
@@ -164,11 +167,15 @@ function showMainWindow() {
 }
 
 // Open links in the user's browser instead of inside the app (https only)
-function openLinksExternally(window) {
+function openNewWindowsExternally(window) {
   window.webContents.setWindowOpenHandler(({ url }) => {
     if (url.startsWith('https://')) shell.openExternal(url);
     return { action: 'deny' };
   });
+}
+
+function openLinksExternally(window) {
+  openNewWindowsExternally(window);
   window.webContents.on('will-navigate', (event, url) => {
     event.preventDefault();
     if (url.startsWith('https://')) shell.openExternal(url);
@@ -324,6 +331,20 @@ ipcMain.on('set-language', (event, lang) => {
   if (!i18n.LANGUAGES.includes(lang)) return;
   uiLang = lang;
   createMenu();
+});
+
+// Air alerts (modules/alerts.js). A click brings the window to Today.
+const shownNotifications = new Set();   // a notification that is garbage collected loses its click
+ipcMain.on('notify', (event, { title, body } = {}) => {
+  if (!Notification.isSupported()) return;
+  const notification = new Notification({ title: String(title).slice(0, 120), body: String(body).slice(0, 240), ...(isMac ? {} : { icon: iconPath() }) });
+  shownNotifications.add(notification);
+  notification.on('close', () => shownNotifications.delete(notification));
+  notification.on('click', () => {
+    shownNotifications.delete(notification);
+    command('page', 'today');
+  });
+  notification.show();
 });
 
 ipcMain.on('tray-status', (event, text) => {
@@ -934,6 +955,8 @@ ipcMain.handle('app-info', () => {
     store: !!process.windowsStore,
     packaged: app.isPackaged,
     version: app.getVersion(),
+    system: `${os.type()} ${os.release()} ${process.arch}`,
+    fromStore: appUpdates.fromStore(),
     setupDone: config.setupDone,
     archiveDir: appConfig.archiveDir(),
     archiveChosen: !!config.archiveDir,
@@ -1255,6 +1278,32 @@ ipcMain.handle('export-console-output', async (event, content) => {
   } catch (error) {
     console.error('Console export error:', error);
     return { success: false, error: error.message };
+  }
+});
+
+/** The support report (renderer.js saveSupportReport): a text file where the user wants it. */
+ipcMain.handle('support-report-save', async (event, content) => {
+  try {
+    const result = await dialog.showSaveDialog(mainWindow, {
+      title: tm('Save Support Report'),
+      filters: [{ name: tm('Text Files'), extensions: ['txt'] }],
+      defaultPath: `Odak-support-${new Date().toISOString().slice(0, 10)}.txt`,
+      properties: ['createDirectory'],
+    });
+    if (result.canceled || !result.filePath) return { success: false, canceled: true };
+    fs.writeFileSync(result.filePath, String(content));
+    return { success: true, filePath: result.filePath };
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+});
+
+/** The published versions of this app: [{ version, url }]. */
+ipcMain.handle('app-versions', async () => {
+  try {
+    return { success: true, versions: await appUpdates.getAppVersions() };
+  } catch (error) {
+    return { success: false, error: tm(error.message) };
   }
 });
 

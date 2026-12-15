@@ -20,6 +20,11 @@ A desktop application built with Electron for interfacing with ODAK Air Quality 
 - **Air Coach results**: How many actions Odak suggested, how many you did, how often the air improved or a bad part of the day was prevented, and how your exposure changed for each of your priorities
 - **Import and export**: Save a backup with measurements, Air Coach history and your plan, and import it (or a saved CSV/JSON history) by drag and drop
 - **Device History**: Downloads the measurements stored in the device's flash memory (`$DATA_DUMP`) and saves them as CSV or JSON, with local time and pollutant names added
+- **Charging correction**: Shows how much charger heat newer firmware took out of the temperature (`heat_rise`), and warns with older firmware that does not correct it
+- **Air alerts**: A notification on the computer when CO₂, dust or TVOC turns Poor while Odak is connected (Settings turns them off)
+- **Bird**: The bird that lives on Odak, with its mood, health and growth (firmware 2.9.18 or 1.8.0 and later)
+- **Support report**: Saves one text file with the version, settings, calibration and diagnostics of the connected Odak, to send to Mountain Labs
+- **App updates**: Says when a newer version of the app is published on GitHub; see [docs/PUBLISHING.md](./docs/PUBLISHING.md)
 - **Auto Reconnect**: Reconnects by itself after a system reset, firmware update or replug
 
 ## Installation

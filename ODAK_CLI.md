@@ -58,6 +58,8 @@ All commands must begin with a dollar sign ($) and end with a newline character.
 | GET_SETTINGS | Show current device settings | $GET_SETTINGS |
 | SYS_RST | Reset the device | $SYS_RST |
 | EXIT | Exit calibration mode and return to normal operation | $EXIT |
+| PET | Show the bird: stage, mood, health and growth (firmware 2.9.18 or 1.8.0 and later) | $PET |
+| DIAG | Show diagnostics: restarts and their cause, timeouts, last sleep and wake events | $DIAG |
 | CAL_PRINT | Display all calibration values | $CAL_PRINT |
 | CAL_RESET | Reset all calibration values to defaults | $CAL_RESET |
 
@@ -69,6 +71,10 @@ All commands must begin with a dollar sign ($) and end with a newline character.
 | SET_ENCLOSURE | Save the enclosure type: PLA or WOOD | $SET_ENCLOSURE,WOOD |
 
 Both answer with one line, for example `SPECS,board=v2,enclosure=WOOD,default=PLA,fw=2.9.22`. `enclosure=UNSET` means none is saved yet; the app then asks for it once when it connects. Needs firmware 2.9.22 or 1.8.1.
+
+## Bird
+
+`$PET` answers with lines starting with `Pet: `. The app reads them for the bird on the Today page (`src/modules/bird.js`), so firmware must keep their wording, or the app must change with it.
 
 ## Settings Commands
 
