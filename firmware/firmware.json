@@ -2,21 +2,23 @@
   "boards": {
     "v2": {
       "name": "New board",
-      "version": "2.9.20",
-      "date": "2026-12-13",
-      "url": "https://github.com/mountainlabs-dev/mountainlabs-app/releases/download/firmware-v2-2.9.20/odak-v2-2.9.20.uf2",
-      "sha256": "5239050ae7b12f8f79191c29b4256e143f0a7ba5e70086a04ff04a335ef10d0e",
-      "notes": "New Bird page: a canary that grows with your air\nGerman and Japanese languages\nNew Last 30 days report page\nHome page shows an Indoor Air Quality index; VOC as TVOC in mg/m³\nNew air limits on every screen and in the Air Coach: CO2 950 / 1200 ppm (EN 16798-1), TVOC 0.50 / 0.95 mg/m³, PM on WHO 2021\nStored data is protected with a hash chain\nMore stable: the watchdog keeps running in sleep",
-      "notes_tr": "Yeni Kuş sayfası: havanızla büyüyen bir kanarya\nAlmanca ve Japonca dil desteği\nYeni Son 30 gün rapor sayfası\nAnasayfada İç Hava Kalitesi indeksi; VOC artık mg/m³ TVOC olarak\nTüm ekranlarda ve Hava Koçu'nda yeni sınırlar: CO2 950 / 1200 ppm (EN 16798-1), TVOC 0,50 / 0,95 mg/m³, PM için WHO 2021\nKaydedilen veriler hash zinciriyle korunuyor\nDaha kararlı: watchdog uykuda da çalışıyor"
+      "version": "2.9.25",
+      "date": "2026-12-15",
+      "url": "https://github.com/mountainlabs-dev/mountainlabs-app/releases/download/firmware-v2-2.9.25/odak-v2-2.9.25.uf2",
+      "sha256": "4dc8c2c3cd90619b1f1739365754cd7e3e8d891ad63d319438da273494f6a01b",
+      "notes": "Temperature, humidity and TVOC are corrected while Odak charges\nOne firmware for plastic (PLA) and wood: the app asks which enclosure you have\nBird page: mood and health show the air right now, not an average\nUser guide page: QR code and link now open the guide in your screen language",
+      "notes_tr": "Odak şarj olurken sıcaklık, nem ve TVOC düzeltiliyor\nPlastik (PLA) ve ahşap için tek yazılım: uygulama kasanızı sorar\nKuş sayfası: keyif ve sağlık artık ortalamayı değil, o anki havayı gösteriyor\nKullanım kılavuzu sayfası: QR kod ve bağlantı artık kılavuzu ekran dilinizde açıyor",
+      "notes_de": "Temperatur, Luftfeuchte und TVOC werden beim Laden korrigiert\nEine Firmware für Kunststoff (PLA) und Holz: Die App fragt nach Ihrem Gehäuse\nVogel-Seite: Laune und Gesundheit zeigen die aktuelle Luft, keinen Mittelwert\nSeite Bedienungsanleitung: QR-Code und Link öffnen die Anleitung jetzt in Ihrer Displaysprache"
     },
     "v1": {
       "name": "Original board",
-      "version": "1.7.6",
-      "date": "2026-11-19",
-      "url": "https://github.com/mountainlabs-dev/mountainlabs-app/releases/download/firmware-v1-1.7.6/odak-v1-1.7.6.uf2",
-      "sha256": "e87e1791ba01f1959f8625901ccd59e44e3ad1bb05686a1eaf97002aa3f3cf9d",
-      "notes": "The home page headline and the big number now always name the same pollutant (the worst one)",
-      "notes_tr": "Ana sayfadaki başlık ve büyük sayı artık her zaman aynı kirleticiyi (en kötüsünü) gösterir"
+      "version": "1.8.6",
+      "date": "2026-12-15",
+      "url": "https://github.com/mountainlabs-dev/mountainlabs-app/releases/download/firmware-v1-1.8.6/odak-v1-1.8.6.uf2",
+      "sha256": "24e1f958da123cd76d82908fd13f86a3dd95bec5ab8c4bf6119551b6510fc2c1",
+      "notes": "New Bird page: a canary that grows with your air\nGerman and Japanese languages\nNew Last 30 days report page\nHome page shows an Indoor Air Quality index; VOC as estimated TVOC in mg/m³\nNew air limits: CO2 950 / 1200 ppm (EN 16798-1), TVOC 0.50 / 0.95 mg/m³, PM on WHO 2021\nTemperature, humidity and TVOC are corrected while Odak charges; the app asks which enclosure you have\nUser guide page: QR code and link now open the guide in your screen language",
+      "notes_tr": "Yeni Kuş sayfası: havanızla büyüyen bir kanarya\nAlmanca ve Japonca dil desteği\nYeni Son 30 gün rapor sayfası\nAnasayfada İç Hava Kalitesi indeksi; VOC artık tahmini mg/m³ TVOC olarak\nYeni sınırlar: CO2 950 / 1200 ppm (EN 16798-1), TVOC 0,50 / 0,95 mg/m³, PM için WHO 2021\nOdak şarj olurken sıcaklık, nem ve TVOC düzeltiliyor; uygulama kasanızı sorar\nKullanım kılavuzu sayfası: QR kod ve bağlantı artık kılavuzu ekran dilinizde açıyor",
+      "notes_de": "Neue Vogel-Seite: ein Kanarienvogel, der mit Ihrer Luft wächst\nDeutsch und Japanisch als Sprache\nNeue Berichtsseite Letzte 30 Tage\nDie Startseite zeigt einen Index für die Raumluft; VOC als geschätzter TVOC in mg/m³\nNeue Grenzwerte: CO2 950 / 1200 ppm (EN 16798-1), TVOC 0,50 / 0,95 mg/m³, PM nach WHO 2021\nTemperatur, Luftfeuchte und TVOC werden beim Laden korrigiert; die App fragt nach Ihrem Gehäuse\nSeite Bedienungsanleitung: QR-Code und Link öffnen die Anleitung jetzt in Ihrer Displaysprache"
     }
   }
 }
