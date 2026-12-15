@@ -144,6 +144,9 @@ Each sensor can be calibrated with:
 - **Offset**: Adds or subtracts a fixed value
 - **Multiplier**: Scales the measured value
 
+The app keeps a copy of these values, puts them back if a firmware update changes them, and can read
+and write them as a file: see [docs/CALIBRATION.md](docs/CALIBRATION.md).
+
 ## Sensor Parameters
 
 The application monitors and displays the following parameters:

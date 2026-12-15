@@ -424,6 +424,12 @@ async function sendCommand() {
     displayError({ message: 'Not connected to device' });
     return;
   }
+  // These erase the calibration, and this page keeps no copy of it (the desktop app does)
+  if (/^\$?\s*(CAL_RESET|FACTORY_RESET)\b/i.test(command)
+      && !confirm('This erases the calibration on Odak, and this page can\'t bring it back. To keep the values, cancel, click CAL_PRINT and export the console first. Erase it now?')) {
+    cliInput.value = '';
+    return;
+  }
   commandHistory.push(command);
   commandIndex = commandHistory.length;
   addToCliOutput(`$ ${command.replace(/^\$/, '')}`, 'cli-command');

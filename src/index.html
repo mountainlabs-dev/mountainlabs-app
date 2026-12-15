@@ -402,6 +402,7 @@
             <div class="fw-state" id="fw-state"><i class="bi bi-hourglass"></i><span id="fw-state-text">Waiting for the device</span></div>
             <div id="fw-notes" class="fw-notes d-none"></div>
             <span class="muted small-text">Before updating, the app copies unsynced measurements to the archive, so no record is lost.</span>
+            <span class="muted small-text">It also backs up the calibration and puts it back if the update changes it.</span>
 
             <!-- When the board can't be read from the device -->
             <div id="fw-unknown" class="fw-unknown d-none">
@@ -471,9 +472,16 @@
         </section>
 
         <section class="panel advanced">
-          <details class="adv">
+          <details class="adv" id="adv-calibration">
             <summary><span><b>Calibration</b><small>Offset and multiplier per sensor</small></span><i class="bi bi-chevron-right"></i></summary>
             <div class="adv-body">
+              <p class="muted small-text">The app keeps a copy of these values on this computer and puts them back if a firmware update changes them. A calibration file carries them to another computer.</p>
+              <div class="btn-row">
+                <button type="button" class="btn-ml small" id="cal-restore" disabled>Restore backup</button>
+                <button type="button" class="btn-ml small" id="cal-open" disabled>Open calibration file…</button>
+                <button type="button" class="btn-ml small" id="cal-save" disabled>Save calibration file…</button>
+              </div>
+              <span class="status-line" id="cal-status" role="status"></span>
               <p class="muted small-text">Click a value to put the command in the command line, then type the number and press Enter. CAL_PRINT shows the current values.</p>
               <div class="cmd-grid">
                 <button class="cmd-btn" data-cmd="CAL_PRINT" data-immediate="true">CAL_PRINT</button>
@@ -686,6 +694,26 @@
         </div>
         <div class="modal-footer border-0 pt-0 px-4 pb-4">
           <button type="button" class="link-btn" id="enclosure-skip">Not now</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Asked before the calibration on Odak is written or erased -->
+  <div class="modal fade" id="cal-modal" tabindex="-1" aria-labelledby="cal-modal-title" aria-hidden="true" data-bs-backdrop="static" data-bs-keyboard="false">
+    <div class="modal-dialog modal-dialog-centered">
+      <div class="modal-content ml-modal">
+        <div class="modal-body p-4">
+          <h5 class="fw-semibold mb-2" id="cal-modal-title"></h5>
+          <p class="text-muted mb-0" id="cal-modal-text"></p>
+          <table class="cal-table mt-3" id="cal-modal-table">
+            <thead><tr><th>Sensor</th><th>Now</th><th>After</th></tr></thead>
+            <tbody id="cal-modal-rows"></tbody>
+          </table>
+        </div>
+        <div class="modal-footer border-0 pt-0 px-4 pb-4">
+          <button type="button" class="btn-ml" id="cal-modal-cancel">Not now</button>
+          <button type="button" class="btn-ml primary" id="cal-modal-ok"></button>
         </div>
       </div>
     </div>

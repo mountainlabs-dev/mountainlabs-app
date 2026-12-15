@@ -1170,6 +1170,68 @@ ipcMain.handle('open-history-file', async () => {
   }
 });
 
+// ─── Calibration: copies kept in the archive database, and calibration files (docs/CALIBRATION.md) ───
+ipcMain.handle('calibration-list', async (event, device) => {
+  try {
+    return { success: true, entries: historyDatabase().calibrations(device) };
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+});
+
+ipcMain.handle('calibration-save', async (event, entry) => {
+  try {
+    historyDatabase().saveCalibration(entry);
+    return { success: true };
+  } catch (error) {
+    console.error('Calibration save error:', error);
+    return { success: false, error: error.message };
+  }
+});
+
+ipcMain.handle('calibration-checked', async (event, device) => {
+  try {
+    historyDatabase().calibrationChecked(device);
+    return { success: true };
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+});
+
+// `file` = { label, data }: data is the content, label names the device in the file name
+ipcMain.handle('calibration-file-save', async (event, { label, data }) => {
+  try {
+    const name = String(label || 'Odak').replace(/[^\p{L}\p{N} _-]+/gu, '').trim() || 'Odak';
+    const result = await dialog.showSaveDialog(mainWindow, {
+      title: tm('Save Calibration File'),
+      defaultPath: path.join(app.getPath('documents'), `${name} calibration.json`),
+      filters: [{ name: tm('Calibration File'), extensions: ['json'] }],
+      properties: ['createDirectory'],
+    });
+    if (result.canceled || !result.filePath) return { success: false, canceled: true };
+    await fs.promises.writeFile(result.filePath, `${JSON.stringify(data, null, 2)}\n`);
+    return { success: true, filePath: result.filePath };
+  } catch (error) {
+    console.error('Calibration file save error:', error);
+    return { success: false, error: error.message };
+  }
+});
+
+ipcMain.handle('calibration-file-open', async () => {
+  try {
+    const result = await dialog.showOpenDialog(mainWindow, {
+      title: tm('Open Calibration File'),
+      filters: [{ name: tm('Calibration File'), extensions: ['json'] }],
+      properties: ['openFile'],
+    });
+    if (result.canceled || !result.filePaths.length) return { success: false, canceled: true };
+    return { success: true, content: await fs.promises.readFile(result.filePaths[0], 'utf8') };
+  } catch (error) {
+    console.error('Calibration file open error:', error);
+    return { success: false, error: error.message };
+  }
+});
+
 // Add handler for exporting console output
 ipcMain.handle('export-console-output', async (event, content) => {
   try {

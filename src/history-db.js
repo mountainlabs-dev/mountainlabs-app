@@ -10,6 +10,8 @@
 //                  which are added to the table the first time they arrive.
 //   care           the Air Coach log, one row per card; a card's answer and outcome can still
 //                  change, so newer data replaces older
+//   calibration    the calibration values read from each device, one row per change. Kept when a
+//                  device is removed from the archive: it may be the only copy (see docs/CALIBRATION.md)
 //
 // Data from before devices were told apart (the JSON cache) has device '' until the first device
 // that recognises it claims it.
@@ -159,6 +161,14 @@ function open(dir) {
       outcome TEXT,
       PRIMARY KEY (device, t, action)
     ) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS calibration (
+      id INTEGER PRIMARY KEY,
+      device TEXT NOT NULL,
+      t INTEGER NOT NULL,
+      firmware TEXT,
+      vals TEXT NOT NULL,
+      to_check INTEGER NOT NULL DEFAULT 0
+    );
   `);
   dbDir = dir;
   importOldCache(dir);
@@ -355,6 +365,38 @@ function addSync({ device, columns, rows, care, lastSeq, syncedAt }) {
   });
 }
 
+// ─── Calibration ────────────────────────────────────────────────────────────
+// `values` = { co2: { mult, offset }, … } (src/modules/calibration.js).
+
+/** The stored calibrations of a device, newest first: [{ t, firmware, values, toCheck }]. */
+function calibrations(device) {
+  return db.prepare('SELECT t, firmware, vals, to_check FROM calibration WHERE device = ? ORDER BY id DESC').all(device)
+    .map((r) => ({ t: r.t, firmware: r.firmware, values: JSON.parse(r.vals), toCheck: r.to_check === 1 }));
+}
+
+/**
+ * Keep the calibration read from a device. The same values again only update the newest row.
+ * `toCheck`: a firmware update follows, so compare when the device is back (calibrationChecked).
+ */
+function saveCalibration({ device, firmware, values, toCheck }) {
+  if (typeof device !== 'string' || !device) throw new Error('No device');
+  const text = JSON.stringify(values);
+  const last = db.prepare('SELECT id, vals FROM calibration WHERE device = ? ORDER BY id DESC LIMIT 1').get(device);
+  if (last && last.vals === text) {
+    db.prepare('UPDATE calibration SET t = ?, firmware = ?, to_check = ? WHERE id = ?').run(Date.now(), firmware ?? null, toCheck ? 1 : 0, last.id);
+  } else {
+    db.prepare('UPDATE calibration SET to_check = 0 WHERE device = ?').run(device);
+    db.prepare('INSERT INTO calibration (device, t, firmware, vals, to_check) VALUES (?, ?, ?, ?, ?)').run(device, Date.now(), firmware ?? null, text, toCheck ? 1 : 0);
+  }
+  // Not just in the write-ahead log: this copy has to survive a crash during the update
+  if (toCheck) db.exec('PRAGMA wal_checkpoint(FULL)');
+}
+
+/** The device is back after the update and its calibration is right. */
+function calibrationChecked(device) {
+  db.prepare('UPDATE calibration SET to_check = 0 WHERE device = ?').run(device);
+}
+
 // ─── Integrity ──────────────────────────────────────────────────────────────
 // After every sync the app stores a SHA-256 over a device's records. Checking later recomputes it:
 // a changed digest means the stored records changed outside the app (a damaged disk, an edited file).
@@ -408,5 +450,5 @@ function stats() {
 
 module.exports = {
   DB_FILE, DEVICES_FILE, open, close, isOpen, directory, listDevices, deviceSeen, renameDevice, removeDevice, info, series, careLog,
-  shownCareLog, allRows, syncStart, addSync, verify, stats, digestOf,
+  shownCareLog, allRows, syncStart, addSync, verify, stats, digestOf, calibrations, saveCalibration, calibrationChecked,
 };

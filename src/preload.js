@@ -51,6 +51,13 @@ contextBridge.exposeInMainWorld('api', {
   openHistoryFile: () => ipcRenderer.invoke('open-history-file'),
   saveBackup: (backup) => ipcRenderer.invoke('save-backup', backup),
   
+  // Calibration: the copies kept on this computer, and calibration files
+  calibrations: (device) => ipcRenderer.invoke('calibration-list', device),
+  saveCalibration: (entry) => ipcRenderer.invoke('calibration-save', entry),
+  calibrationChecked: (device) => ipcRenderer.invoke('calibration-checked', device),
+  saveCalibrationFile: (file) => ipcRenderer.invoke('calibration-file-save', file),
+  openCalibrationFile: () => ipcRenderer.invoke('calibration-file-open'),
+  
   // Firmware update
   selectFirmwareFile: () => ipcRenderer.invoke('select-firmware-file'),
   updateFirmware: (options) => ipcRenderer.invoke('update-firmware', options),

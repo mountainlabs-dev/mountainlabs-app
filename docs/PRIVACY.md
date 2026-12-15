@@ -21,6 +21,8 @@ The app talks to your Odak device over its USB cable. Everything it reads stays 
   **the names you give your devices**, if you enter them, are kept in the app on your computer.
 - To tell your devices apart, the app stores each Odak's USB serial number with its data, on your
   computer.
+- **The calibration of your Odak** is copied to the same place, so it can be put back after a firmware
+  update. It leaves your computer only if you save it to a file and send that file yourself.
 
 ## What the app does not do
 

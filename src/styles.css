@@ -252,6 +252,8 @@ body.platform-mac .shell::before {
 .btn-ml.primary:hover:not(:disabled) { background: var(--brand-dark); }
 .btn-ml.small { height: 34px; padding: 0 12px; font-size: 13px; }
 .btn-ml.big { height: 40px; padding: 0 20px; border-radius: 9px; font-size: 15px; }
+.btn-ml.danger { border: none; background: #A23B2A; color: #FFFFFF; font-weight: 600; }
+.btn-ml.danger:hover:not(:disabled) { background: #872F21; }
 .btn-ml:disabled { opacity: 0.5; cursor: default; }
 .link-btn {
   border: none;
@@ -603,6 +605,7 @@ body.platform-mac .shell::before {
 .fw-unknown { padding: 12px 14px; border: 1px solid #EADBC0; background: #FBF4E6; border-radius: 10px; }
 .fw-code { font-family: 'JetBrains Mono', monospace; background: #fff; border: 1px solid var(--card-line); border-radius: 4px; padding: 0 0.3rem; }
 #update-status:empty { display: none; }
+#update-status .alert + .alert { margin-top: 8px !important; }
 #update-status .alert { margin: 0; padding: 8px 12px; font-size: 13px; border-radius: 8px; white-space: pre-line; }
 .setting-row {
   display: flex;
@@ -714,6 +717,9 @@ body.platform-mac .shell::before {
 /* Modals */
 .ml-modal { border-radius: 14px; border: 1px solid var(--card-line); }
 .ml-modal .setting-row:first-child { border-top: none; }
+.cal-table { width: 100%; font-size: 13px; font-variant-numeric: tabular-nums; }
+.cal-table th { font-weight: 500; color: var(--muted); padding: 4px 8px 4px 0; }
+.cal-table td { border-top: 1px solid var(--row-line); padding: 6px 8px 6px 0; white-space: pre; }
 .win-only { display: none; }
 body.platform-win .win-only { display: flex; }
 

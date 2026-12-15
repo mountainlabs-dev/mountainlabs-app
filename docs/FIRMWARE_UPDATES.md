@@ -16,6 +16,9 @@ checks its SHA-256 and flashes it. It reads the list of firmware from one JSON f
    answer, or it is not connected), the Firmware tab asks the user to hold the right-side button
    for 5 seconds, read the version on the start-up screen, and choose the board from a list.
 
+5. Before flashing it reads the calibration and keeps a copy; when the device is back it compares
+   the values and writes back what changed. See [CALIBRATION.md](CALIBRATION.md).
+
 ## The firmware list
 
 `firmware/firmware.json` on the `main` branch of this repository (public), read by the app from:

@@ -24,6 +24,8 @@ kalır:
   **cihazlarınıza verdiğiniz adlar** bilgisayarınızdaki uygulamada saklanır.
 - Uygulama, cihazlarınızı ayırt etmek için her Odak'ın USB seri numarasını verileriyle birlikte
   bilgisayarınızda saklar.
+- **Odak'ınızın kalibrasyonu** da aynı yere kopyalanır; böylece yazılım güncellemesinden sonra geri
+  yüklenebilir. Yalnızca siz bir dosyaya kaydedip o dosyayı gönderirseniz bilgisayarınızdan çıkar.
 
 ## Uygulamanın yapmadıkları
 

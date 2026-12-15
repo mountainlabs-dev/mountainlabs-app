@@ -5,6 +5,10 @@ import { PHASES, samplesFromHistory, samplesFromSeries, parseImportFile, parseCa
 import { TodayView } from './modules/today.js';
 import { AnalysisView } from './modules/analysis.js';
 import { LimitsView, openLimits } from './modules/limits.js';
+import {
+  FILE_SCHEMA as CALIBRATION_SCHEMA, parseCalibrationLine, parseCalibrationFile, isComplete, isSetReply, differences,
+  calibrationState, commandsFor, erasesCalibration, sameDevice,
+} from './modules/calibration.js';
 import { t, lang, locale, saveLanguage, translatePage, LANGUAGES, sentences } from './i18n.js';
 
 // Static text first, before anything below writes translated text into the page
@@ -168,6 +172,9 @@ document.addEventListener('DOMContentLoaded', () => {
     byId('fw-install').addEventListener('click', installLatestFirmware);
     byId('fw-check').addEventListener('click', loadFirmwareList);
     byId('set-enclosure').addEventListener('change', () => saveEnclosure(connectionSeq, byId('set-enclosure').value));
+    byId('cal-restore').addEventListener('click', restoreCalibration);
+    byId('cal-open').addEventListener('click', openCalibrationFile);
+    byId('cal-save').addEventListener('click', saveCalibrationFile);
     byId('fw-board-select').addEventListener('change', () => {
       try { localStorage.setItem(BOARD_KEY, byId('fw-board-select').value); } catch (e) { /* ignore */ }
       renderFirmware();
@@ -711,6 +718,7 @@ document.addEventListener('DOMContentLoaded', () => {
         connectionSeq++;
         cancelLineWaiters();
         closeEnclosureDialog();
+        closeCalibrationDialog();
         finishHistoryDump(t('Disconnected during the download.'));
         showDisconnected();
         addToCliOutput(t('Disconnected from device'), 'cli-command');
@@ -740,6 +748,8 @@ document.addEventListener('DOMContentLoaded', () => {
     todayView.clearLive();
     for (const key of Object.keys(deviceSettings)) deviceSettings[key] = null;
     showEnclosure(null);
+    setCalibrationStatus('');
+    renderCalibrationButtons();
     // Forget the board: another Odak may be plugged in next. The dropdown keeps the last one as a suggestion.
     if (!firmwareUpdating) {
       if (fw.board) byId('fw-board-select').value = fw.board;
@@ -761,6 +771,7 @@ document.addEventListener('DOMContentLoaded', () => {
     connectionSeq++;
     cancelLineWaiters();
     closeEnclosureDialog();
+    closeCalibrationDialog();
     finishHistoryDump(t('The device disconnected during the download.'));
     
     if (expectingClose) {
@@ -940,6 +951,9 @@ document.addEventListener('DOMContentLoaded', () => {
     if (seq !== connectionSeq) return;
     infoFirmware.textContent = version === null ? t('no reply') : version.startsWith('v') ? version : t('older firmware (no version command)');
     setDeviceFirmware(version);
+    // Before anything else can start another update
+    const calibrationCopy = await runCalibration(() => checkCalibration(seq)).catch(() => null);
+    if (seq !== connectionSeq) return;
     checkFirmwareAfterConnect(seq);
     
     if (autoTimeToggle.checked) await setDeviceTime({ seq, alreadyReady: true });
@@ -949,6 +963,7 @@ document.addEventListener('DOMContentLoaded', () => {
     // Bring the archive up to date, then keep it so while connected
     await deviceIdentified;
     if (seq === connectionSeq) await syncNow({ quiet: true });
+    if (seq === connectionSeq) await offerCalibrationCopy(seq, calibrationCopy).catch(() => {});
     if (seq === connectionSeq) await askEnclosureOnce(seq);
   }
   
@@ -1044,6 +1059,451 @@ document.addEventListener('DOMContentLoaded', () => {
       ? t('Saved on Odak at {time}.', { time: new Date().toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' }) })
       : t('The enclosure type was not saved');
     if (!saved) displayError({ message: t('The enclosure type was not saved'), details: reply || t('The device did not respond.') });
+  }
+  
+  // ─── Calibration ────────────────────────────────────────────────────────────
+  // The app keeps a copy of each Odak's calibration ($CAL_PRINT) in the archive database. Before a
+  // firmware update it reads the values again; when the device is back it compares them and writes
+  // back what changed. A device that comes back empty or with impossible values is offered its last
+  // copy. Calibration files carry the values to another computer. See docs/CALIBRATION.md.
+  const calibrationDeclined = new Set();   // devices whose restore was answered "Not now" (until restart)
+  let calibrationTask = Promise.resolve(); // reading and writing calibration: one job at a time
+  let calibrationJobs = 0;
+  let lastCalibration = null;              // { seq, values } read during this connection
+  let calibrationBeforeUpdate = null;      // { id, values } read before the update in progress
+  let quietCalibration = false;            // the app itself asked for $CAL_PRINT: keep it out of the console
+  let calibrationCopyTimer = null;
+  let closeCalibrationDialog = () => {};
+  const CALIBRATION_CHECK_MS = 24 * 60 * 60 * 1000;   // how long after an update changes are undone by themselves
+  
+  /** Without a USB serial number devices can't be told apart, so nothing is stored for them. */
+  const canStoreCalibration = (id) => !!id && id !== 'odak';
+  
+  function setCalibrationStatus(text, kind = 'muted') {
+    const el = byId('cal-status');
+    el.className = `status-line ${kind}`;
+    el.textContent = text;
+  }
+  
+  function renderCalibrationButtons() {
+    for (const id of ['cal-restore', 'cal-open', 'cal-save']) byId(id).disabled = !isConnected || calibrationJobs > 0;
+  }
+  
+  /** Run `work` after any other calibration job. */
+  function runCalibration(work) {
+    calibrationJobs++;
+    renderCalibrationButtons();
+    const job = calibrationTask.then(work).finally(() => { calibrationJobs--; renderCalibrationButtons(); });
+    calibrationTask = job.catch((error) => displayError({ message: t('Calibration error'), details: error.message }));
+    return job;
+  }
+  
+  /**
+   * The calibration stored on the device: the values, 'unsupported', or null when it can't be read.
+   * Only two equal readings in a row count, because a single one can be disturbed.
+   */
+  async function readCalibration(seq, readyTimeoutMs = DEVICE_READY_TIMEOUT_MS) {
+    if (historySync) await historySync.catch(() => {});   // the device is busy sending its records
+    if (seq !== connectionSeq) return null;
+    const ready = await request('$GET_SETTINGS', (l) => l.startsWith('Language:'), readyTimeoutMs);
+    if (ready === null) return null;
+    let previous = null;
+    let failures = 0;
+    quietCalibration = true;
+    try {
+      for (let i = 0; i < 5 && failures < 2 && seq === connectionSeq; i++) {
+        const values = {};
+        const last = await request('$CAL_PRINT', (l) => {
+          if (l.includes('Unknown command: CAL_PRINT')) return true;
+          const line = parseCalibrationLine(l);
+          if (line) values[line.key] = { mult: line.mult, offset: line.offset };
+          return !!line && isComplete(values);
+        }, 5000);
+        if (last === null) { failures++; continue; }
+        if (last.includes('Unknown command')) return 'unsupported';
+        if (previous && !differences(previous, values).length) {
+          lastCalibration = { seq, values };
+          return values;
+        }
+        previous = values;
+      }
+    } finally {
+      quietCalibration = false;
+    }
+    return null;
+  }
+  
+  /** Write `wanted` to the device and read it back. Resolves the values now stored, or null. */
+  async function writeCalibration(seq, wanted) {
+    let current = await readCalibration(seq);
+    for (let attempt = 0; attempt < 2; attempt++) {
+      if (!current || current === 'unsupported') return null;
+      const commands = commandsFor(current, wanted);
+      if (!commands.length) return current;
+      for (const command of commands) {
+        if (seq !== connectionSeq) return null;
+        await request(command, isSetReply, 5000);
+      }
+      current = await readCalibration(seq);
+    }
+    return current && current !== 'unsupported' && !differences(current, wanted).length ? current : null;
+  }
+  
+  /** The copies of a device, newest first. */
+  async function calibrationCopies(id) {
+    if (!canStoreCalibration(id)) return [];
+    const result = await window.api.calibrations(id);
+    return result.success ? result.entries : [];
+  }
+  
+  /** Keep a copy on this computer. Resolves false when it could not be stored. */
+  async function keepCalibration(id, values, toCheck = false) {
+    if (!canStoreCalibration(id)) return true;
+    const result = await window.api.saveCalibration({ device: id, firmware: fw.version, values, toCheck });
+    if (!result.success) displayError({ message: t('Could not save the calibration copy'), details: result.error });
+    return result.success;
+  }
+  
+  /** The newest copy of a calibrated device that differs from `current`. */
+  const restorableCopy = (copies, current) => copies.find((c) => calibrationState(c.values) === 'set' && differences(current, c.values).length) || null;
+  
+  const formatDay = (ms) => new Date(ms).toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' });
+  
+  function showCalibrationKept() {
+    setCalibrationStatus(canStoreCalibration(connectedDevice?.id)
+      ? t('Copy kept on this computer, {date}.', { date: formatDay(Date.now()) })
+      : t('This Odak has no serial number, so the app can\'t keep a copy. Save a calibration file instead.'), 'success');
+  }
+  
+  /**
+   * After connecting: put back what a firmware update changed, and keep a copy of what is there.
+   * Resolves the copy to offer when the device has lost its calibration, else null.
+   */
+  async function checkCalibration(seq) {
+    const id = connectedDevice?.id;
+    if (!id || seq !== connectionSeq) return null;
+    let values = await readCalibration(seq);
+    if (seq !== connectionSeq) return null;
+    if (values === 'unsupported') {
+      setCalibrationStatus(t('This firmware has no calibration commands.'));
+      return null;
+    }
+    const copies = await calibrationCopies(id);
+    // A copy from long ago is not written back by itself: the device may have been calibrated again since
+    const recent = copies[0]?.toCheck && Date.now() - copies[0].t < CALIBRATION_CHECK_MS;
+    const before = calibrationBeforeUpdate?.id === id ? calibrationBeforeUpdate.values : recent ? copies[0].values : null;
+    if (!values) {
+      // After an update the copy stays marked, so the next connection checks again
+      if (before) reportAfterUpdate(t('The app could not check the calibration after the update. Unplug Odak and plug it in again; the app then checks again.'), 'danger');
+      else setCalibrationStatus(t('The calibration could not be read from Odak.'), 'warning');
+      return null;
+    }
+    if (before) {
+      const changed = differences(values, before).length > 0;
+      if (changed) {
+        setCalibrationStatus(t('The update changed the calibration. Writing it back…'));
+        values = await writeCalibration(seq, before);
+        if (seq !== connectionSeq) return null;
+        if (!values) {
+          reportAfterUpdate(t('The update changed the calibration and the app could not write it back. Unplug Odak and plug it in again; the app then tries again.'), 'danger');
+          return null;
+        }
+      }
+      calibrationBeforeUpdate = null;
+      if (canStoreCalibration(id)) await window.api.calibrationChecked(id);
+      reportAfterUpdate(changed
+        ? t('The update had changed the calibration. The app wrote your values back and checked them.')
+        : t('Calibration checked after the update: nothing changed.'), 'success');
+      return null;
+    }
+    
+    const state = calibrationState(values);
+    if (state === 'set') {
+      if (await keepCalibration(id, values)) showCalibrationKept();
+      return null;
+    }
+    const copy = restorableCopy(copies, values);
+    if (state === 'default') {
+      // Reset on purpose in the app (that keeps a copy of the empty calibration), or never calibrated
+      const known = copies[0] && !differences(values, copies[0].values).length;
+      if (known || !copy) {
+        if (!known) await keepCalibration(id, values);
+        setCalibrationStatus(t('This Odak has no calibration: every offset is 0 and every multiplier is 1.'));
+        return null;
+      }
+      setCalibrationStatus(t('This Odak has lost its calibration. The app has a copy from {date}.', { date: formatDay(copy.t) }), 'warning');
+    } else if (copy) {
+      setCalibrationStatus(t('The calibration on this Odak can\'t be right. The app has a copy from {date}.', { date: formatDay(copy.t) }), 'danger');
+    } else {
+      const message = t('The calibration on this Odak can\'t be right, and this computer has no copy. Ask Mountain Labs for its calibration file.');
+      setCalibrationStatus(message, 'danger');
+      displayError({ message });
+    }
+    return copy;
+  }
+  
+  /** The result of the check after an update, under Calibration and under the update itself. */
+  function reportAfterUpdate(text, kind) {
+    setCalibrationStatus(text, kind);
+    const note = document.createElement('div');
+    note.className = `alert alert-${kind}`;
+    note.textContent = text;
+    updateStatus.appendChild(note);
+    if (kind === 'danger') displayError({ message: text });
+  }
+  
+  /** A device without its calibration: offer the copy, once per start of the app. */
+  async function offerCalibrationCopy(seq, copy) {
+    const id = connectedDevice?.id;
+    if (!copy || seq !== connectionSeq || fw.busy || calibrationDeclined.has(id)) return;
+    await firmwareOfferClosed();
+    if (seq !== connectionSeq || fw.busy) return;
+    await runCalibration(async () => {
+      const current = lastCalibration?.seq === seq ? lastCalibration.values : null;
+      // It may have been restored by hand in the meantime
+      if (!current || calibrationState(current) === 'set') return;
+      const ok = await askCalibration({
+        title: t('This Odak has lost its calibration'),
+        text: t('Without it the readings are less accurate. The app has a copy from {date}. Write it back to Odak?', { date: formatDay(copy.t) }),
+        rows: differences(current, copy.values),
+        ok: t('Restore'),
+      });
+      if (ok) await applyCalibration(seq, copy.values);
+      else if (seq === connectionSeq) calibrationDeclined.add(id);
+    });
+  }
+  
+  /** Write values the user agreed to, keep a copy, and say how it went. */
+  async function applyCalibration(seq, wanted) {
+    const id = connectedDevice?.id;
+    setCalibrationStatus(t('Writing the calibration to Odak…'));
+    const values = await writeCalibration(seq, wanted);
+    if (!values) {
+      const message = t('The calibration could not be written to Odak. Check the connection and try again.');
+      setCalibrationStatus(message, 'danger');
+      displayError({ message });
+      return;
+    }
+    await keepCalibration(id, values);
+    setCalibrationStatus(t('Calibration written to Odak and checked, {date}.', { date: formatDay(Date.now()) }), 'success');
+  }
+  
+  /** Read the calibration for one of the buttons, or say why not. */
+  async function currentCalibration(seq) {
+    setCalibrationStatus(t('Reading the calibration from Odak…'));
+    const values = await readCalibration(seq);
+    if (values && values !== 'unsupported') {
+      setCalibrationStatus('');
+      return values;
+    }
+    setCalibrationStatus(values ? t('This firmware has no calibration commands.') : t('The calibration could not be read from Odak.'), 'danger');
+    return null;
+  }
+  
+  function restoreCalibration() {
+    const seq = connectionSeq;
+    return runCalibration(async () => {
+      const current = await currentCalibration(seq);
+      if (!current) return;
+      const copy = restorableCopy(await calibrationCopies(connectedDevice?.id), current);
+      if (!copy) return setCalibrationStatus(t('There is no other calibration of this Odak on this computer.'));
+      const ok = await askCalibration({
+        title: t('Restore the calibration?'),
+        text: t('These values from {date} replace the ones on Odak.', { date: formatDay(copy.t) }),
+        rows: differences(current, copy.values),
+        ok: t('Restore'),
+      });
+      if (ok) await applyCalibration(seq, copy.values);
+    });
+  }
+  
+  async function openCalibrationFile() {
+    const result = await window.api.openCalibrationFile();
+    if (result.success) await importCalibration(result.content);
+    else if (!result.canceled) setCalibrationStatus(t('Could not open the file: {error}', { error: result.error }), 'danger');
+  }
+  
+  /** Write a calibration file to the connected Odak, after showing what changes. */
+  function importCalibration(text) {
+    byId('adv-calibration').open = true;
+    if (!isConnected || !connectedDevice) return setCalibrationStatus(t('Connect Odak with USB, then open the calibration file again.'), 'warning');
+    let file;
+    try {
+      file = parseCalibrationFile(text);
+    } catch (error) {
+      return setCalibrationStatus(t(error.message), 'danger');
+    }
+    const id = connectedDevice.id;
+    const known = canStoreCalibration(id) && !!file.device;
+    if (known && !sameDevice(file.device, id)) {
+      return setCalibrationStatus(t('This file is for another Odak (serial number {file}). The connected one is {device}. Nothing was changed.', { file: file.device, device: id }), 'danger');
+    }
+    const seq = connectionSeq;
+    return runCalibration(async () => {
+      const current = await currentCalibration(seq);
+      if (!current) return;
+      const rows = differences(current, file.values);
+      if (!rows.length) return setCalibrationStatus(t('Odak already has the values in this file.'), 'success');
+      if (calibrationState(current) === 'set') await keepCalibration(id, current);   // so it can be undone
+      const ok = await askCalibration({
+        title: t('Write this calibration to Odak?'),
+        text: known
+          ? t('The file is for this Odak. These values change:')
+          : t('The app can\'t check that this file is for this Odak. Only continue if you are sure. These values change:'),
+        rows,
+        ok: t('Write to Odak'),
+      });
+      if (ok) await applyCalibration(seq, file.values);
+    });
+  }
+  
+  function saveCalibrationFile() {
+    const seq = connectionSeq;
+    return runCalibration(async () => {
+      const values = await currentCalibration(seq);
+      if (!values) return;
+      if (calibrationState(values) === 'invalid') return setCalibrationStatus(t('The calibration on this Odak can\'t be right, so there is nothing to save.'), 'danger');
+      const { id, name } = connectedDevice;
+      const result = await window.api.saveCalibrationFile({
+        label: deviceLabel(id, name),
+        data: {
+          schema: CALIBRATION_SCHEMA,
+          device: canStoreCalibration(id) ? id : null,
+          name: name || null,
+          firmware: fw.version,
+          created_at: new Date().toISOString(),
+          values,
+        },
+      });
+      if (result.success) setCalibrationStatus(t('Calibration file saved to {file}', { file: result.filePath }), 'success');
+      else if (!result.canceled) setCalibrationStatus(t('Could not save the calibration file: {error}', { error: result.error }), 'danger');
+    });
+  }
+  
+  /**
+   * Before a firmware update: read the calibration and keep a copy to compare with afterwards.
+   * Resolves false when the update must not go on.
+   */
+  function protectCalibration() {
+    // Already in update mode: nothing can be read. The check after connecting still finds a loss.
+    if (!isConnected || !connectedDevice) return Promise.resolve(true);
+    const seq = connectionSeq;
+    const id = connectedDevice.id;
+    return runCalibration(async () => {
+      calibrationBeforeUpdate = null;
+      let values = await readCalibration(seq, fw.readState === 'no-reply' ? 15000 : DEVICE_READY_TIMEOUT_MS);
+      if (seq !== connectionSeq) return false;
+      if (values === 'unsupported') return true;
+      if (!values && lastCalibration?.seq === seq) values = lastCalibration.values;
+      if (values) {
+        const copies = await calibrationCopies(id);
+        // An earlier update is still waiting for its values to be written back: keep those
+        if (copies[0]?.toCheck && Date.now() - copies[0].t < CALIBRATION_CHECK_MS && differences(values, copies[0].values).length) {
+          calibrationBeforeUpdate = { id, values: copies[0].values };
+          return true;
+        }
+        const state = calibrationState(values);
+        if (state === 'invalid') return true;   // nothing worth keeping; the check afterwards offers the last copy
+        // An empty calibration does not replace the copy of a real one
+        const lost = state === 'default' && restorableCopy(copies, values) && differences(values, copies[0].values).length;
+        if (lost || (await keepCalibration(id, values, true))) {
+          calibrationBeforeUpdate = { id, values };
+          return true;
+        }
+      }
+      return askCalibration({
+        title: t('Update without a copy of the calibration?'),
+        text: t('The app could not back up the calibration of this Odak. If the update changes it, the app can\'t put it back. Unplug Odak, plug it in again and retry. Only continue if Odak no longer answers.'),
+        ok: t('Update anyway'),
+        danger: true,
+      });
+    });
+  }
+  
+  /** $CAL_RESET and $FACTORY_RESET erase the calibration: keep a copy and ask first. */
+  function confirmCalibrationReset(command) {
+    const seq = connectionSeq;
+    const factory = /FACTORY_RESET/i.test(command);
+    return runCalibration(async () => {
+      setCalibrationStatus(t('Reading the calibration from Odak…'));
+      const values = await readCalibration(seq, 15000);
+      setCalibrationStatus('');
+      if (seq !== connectionSeq) return false;
+      const id = connectedDevice?.id;
+      const readable = values && values !== 'unsupported';
+      const empty = readable && calibrationState(values) === 'default';
+      const kept = readable && calibrationState(values) === 'set' && canStoreCalibration(id) && await keepCalibration(id, values);
+      return askCalibration({
+        title: factory ? t('Reset Odak to factory settings?') : t('Erase the calibration?'),
+        text: sentences(
+          factory
+            ? t('This erases the calibration and all settings on Odak.')
+            : t('Every offset goes back to 0 and every multiplier to 1, so the readings become less accurate.'),
+          empty ? '' : kept
+            ? t('The app keeps a copy of the calibration on this computer; "Restore backup" brings it back.')
+            : t('The app could not make a copy of the calibration, so it can\'t be brought back.'),
+        ),
+        ok: factory ? t('Reset Odak') : t('Erase'),
+        danger: true,
+      });
+    });
+  }
+  
+  /** The user changed the calibration in the command line: keep the new values too. */
+  function keepCalibrationSoon() {
+    clearTimeout(calibrationCopyTimer);
+    const seq = connectionSeq;
+    calibrationCopyTimer = setTimeout(() => {
+      if (seq !== connectionSeq || firmwareUpdating) return;
+      runCalibration(async () => {
+        const values = await readCalibration(seq);
+        if (!values || values === 'unsupported' || calibrationState(values) === 'invalid') return;
+        if (await keepCalibration(connectedDevice?.id, values)) showCalibrationKept();
+      }).catch(() => {});
+    }, 3000);
+  }
+  
+  /** Ask before changing the calibration; `rows` from differences(). Resolves true or false. */
+  function askCalibration({ title, text, rows = [], ok, danger = false }) {
+    const seq = connectionSeq;
+    const ask = () => new Promise((resolve) => {
+      if (seq !== connectionSeq) return resolve(false);
+      const el = byId('cal-modal');
+      const modal = bootstrap.Modal.getOrCreateInstance(el);
+      const number = (v) => v.toLocaleString(locale, { maximumFractionDigits: 3 });
+      const cell = (v) => (v && Math.abs(v.mult) <= 10000 && Math.abs(v.offset) <= 10000 ? `× ${number(v.mult)}  ${v.offset < 0 ? '−' : '+'} ${number(Math.abs(v.offset))}` : t('not valid'));
+      byId('cal-modal-title').textContent = title;
+      byId('cal-modal-text').textContent = text;
+      byId('cal-modal-table').classList.toggle('d-none', !rows.length);
+      byId('cal-modal-rows').replaceChildren(...rows.map(({ sensor, from, to }) => {
+        const tr = document.createElement('tr');
+        for (const value of [t(sensor.label), cell(from), cell(to)]) tr.insertCell().textContent = value;
+        return tr;
+      }));
+      const okButton = byId('cal-modal-ok');
+      okButton.textContent = ok;
+      okButton.className = `btn-ml ${danger ? 'danger' : 'primary'}`;
+      let shown = false;
+      let answer;                    // undefined until answered
+      const finish = (result) => {
+        if (answer !== undefined) return;
+        answer = result;
+        if (shown) modal.hide();     // Bootstrap ignores hide() while it is still fading in
+      };
+      el.addEventListener('shown.bs.modal', () => {
+        shown = true;
+        if (answer !== undefined) modal.hide();
+        else byId(danger ? 'cal-modal-cancel' : 'cal-modal-ok').focus();
+      }, { once: true });
+      el.addEventListener('hidden.bs.modal', () => { closeCalibrationDialog = () => {}; resolve(answer === true); }, { once: true });
+      okButton.onclick = () => finish(true);
+      byId('cal-modal-cancel').onclick = () => finish(false);
+      closeCalibrationDialog = () => finish(false);
+      modal.show();
+    });
+    const answer = nameDialogs.then(ask);
+    nameDialogs = answer;
+    return answer;
   }
   
   // ─── Device clock ───────────────────────────────────────────────────────────
@@ -1908,6 +2368,11 @@ document.addEventListener('DOMContentLoaded', () => {
   
   /** Show an opened file (backup or history) in Today and Analyses; the archive is not changed. */
   function importText(text, fileName) {
+    if (/"schema"\s*:\s*"odak\.calibration\//.test(text)) {
+      showPage('device');
+      importCalibration(text);
+      return;
+    }
     try {
       const data = parseImportFile(text, fileName);
       const samples = samplesFromHistory(data.columns, data.rows);
@@ -1971,6 +2436,7 @@ document.addEventListener('DOMContentLoaded', () => {
     byId('dev-board').textContent = live && fw.board ? (fw.board === 'v1' ? 'v1.x' : 'v2.x') : '—';
     if (!live) infoBatteryV.textContent = '—';
     renderDeviceSettings();
+    renderCalibrationButtons();
     renderFirmware();
   }
   
@@ -1983,6 +2449,10 @@ document.addEventListener('DOMContentLoaded', () => {
     
     const command = cliInput.value.trim();
     if (!command) return;
+    if (erasesCalibration(command)) {
+      cliInput.value = '';
+      if (!(await confirmCalibrationReset(command).catch(() => false)) || !isConnected) return;
+    }
     
     try {
       // Add to history
@@ -1998,6 +2468,8 @@ document.addEventListener('DOMContentLoaded', () => {
       
       if (!result.success) {
         addToCliOutput(t('Error: {message}', { message: result.error }), 'cli-error');
+      } else if (/^\$?CAL_(RESET|\w+,)/i.test(command)) {
+        keepCalibrationSoon();
       }
       
       // The device restarts after SYS_RST; auto-reconnect brings it back
@@ -2090,6 +2562,7 @@ document.addEventListener('DOMContentLoaded', () => {
     // History rows go to the download, not the console
     if (historyDump && collectHistoryLine(data)) return;
     if (quietCareLog && !data.startsWith('{')) return;
+    if (quietCalibration && (parseCalibrationLine(data) || data.startsWith('BME_BASE = '))) return;
     
     // The main process writes the line to the log file; count it here
     if (loggingToggle.checked && logFilePath.textContent) {
@@ -2425,6 +2898,16 @@ document.addEventListener('DOMContentLoaded', () => {
   async function flashFirmware(firmwarePath, label) {
     // The flasher closes the port; reconnect to the device once it is back
     const wasConnected = isConnected;
+    if (wasConnected) {
+      updateProgressContainer.classList.remove('d-none', 'danger');
+      updateProgress.style.width = '40%';
+      updateStatus.innerHTML = `<div class="alert alert-info">${t('Backing up the calibration…')}</div>`;
+    }
+    if (!(await protectCalibration().catch(() => false))) {
+      updateProgressContainer.classList.add('d-none');
+      updateStatus.innerHTML = `<div class="alert alert-info">${t('Update stopped. Nothing was changed on Odak.')}</div>`;
+      return;
+    }
     firmwareUpdating = true;
     stopReconnectWait();
     
