@@ -183,7 +183,7 @@ const DE = {
   'Export Console Output': 'Konsolenausgabe exportieren',
   'Choose the RPI-RP2 drive': 'RPI-RP2-Laufwerk wählen',
   'Odak is in update mode. Choose the RPI-RP2 drive to install the firmware.':
-    'Odak ist im Update-Modus. Wähle das Laufwerk RPI-RP2, um die Firmware zu installieren.',
+    'Odak ist im Update-Modus. Wählen Sie das Laufwerk RPI-RP2, um die Firmware zu installieren.',
   'Install Firmware': 'Firmware installieren',
 
   // Errors and notices sent to the window
@@ -192,19 +192,19 @@ const DE = {
   'Data logging error': 'Fehler bei der Datenaufzeichnung',
   'Not connected to device': 'Nicht mit dem Gerät verbunden',
   'No device connected. Hold BOOTSEL while plugging Odak in to start update mode.':
-    'Kein Gerät verbunden. Halte BOOTSEL gedrückt, während du Odak einsteckst, um den Update-Modus zu starten.',
+    'Kein Gerät verbunden. Halten Sie BOOTSEL gedrückt, während Sie Odak einstecken, um den Update-Modus zu starten.',
   'Flash successful': 'Installation erfolgreich',
   'Odak was reset but did not take the firmware. Drag the .uf2 file onto the RPI-RP2 drive yourself.':
-    'Odak wurde neu gestartet, hat die Firmware aber nicht übernommen. Ziehe die .uf2-Datei selbst auf das Laufwerk RPI-RP2.',
+    'Odak wurde neu gestartet, hat die Firmware aber nicht übernommen. Ziehen Sie die .uf2-Datei selbst auf das Laufwerk RPI-RP2.',
   'Firmware update cancelled. Odak stays in update mode until you unplug it.':
-    'Firmware-Update abgebrochen. Odak bleibt im Update-Modus, bis du es aussteckst.',
+    'Firmware-Update abgebrochen. Odak bleibt im Update-Modus, bis Sie es abstecken.',
   'The downloaded firmware did not match its checksum, so it was not installed. Try again later.':
-    'Die geladene Firmware passte nicht zu ihrer Prüfsumme und wurde nicht installiert. Versuche es später erneut.',
+    'Die geladene Firmware passte nicht zu ihrer Prüfsumme und wurde nicht installiert. Versuchen Sie es später erneut.',
   'The downloaded file is not a UF2 firmware image.': 'Die geladene Datei ist keine UF2-Firmware.',
   'macOS Full Disk Access is required.\n\nTo grant access:\n1. Open System Settings > Privacy & Security > Full Disk Access.\n2. Add and enable this app (or your Terminal if running from CLI).\n3. Restart the app and try again.':
-    'macOS benötigt den Festplattenvollzugriff.\n\nSo erteilst du ihn:\n1. Systemeinstellungen > Datenschutz & Sicherheit > Festplattenvollzugriff öffnen.\n2. Diese App hinzufügen und aktivieren (oder das Terminal, wenn du sie von dort startest).\n3. Die App neu starten und es erneut versuchen.',
+    'macOS benötigt den Festplattenvollzugriff.\n\nSo erteilen Sie ihn:\n1. Systemeinstellungen > Datenschutz & Sicherheit > Festplattenvollzugriff öffnen.\n2. Diese App hinzufügen und aktivieren (oder das Terminal, wenn Sie sie von dort starten).\n3. Die App neu starten und es erneut versuchen.',
   'Copying the firmware file timed out. Please check the Odak connection and try again.':
-    'Das Kopieren der Firmware hat zu lange gedauert. Prüfe die Verbindung zu Odak und versuche es erneut.',
+    'Das Kopieren der Firmware hat zu lange gedauert. Prüfen Sie die Verbindung zu Odak und versuchen Sie es erneut.',
 };
 
 const JA = {
