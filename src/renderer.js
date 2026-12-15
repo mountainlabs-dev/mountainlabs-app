@@ -130,6 +130,7 @@ document.addEventListener('DOMContentLoaded', () => {
       link.addEventListener('click', () => showPage(link.dataset.goto));
     }
     byId('nav-settings').addEventListener('click', openSettings);
+    byId('nav-guide').addEventListener('click', () => window.api.openGuide());
     
     // Settings: language, name, Windows options
     const langSelect = byId('lang-select');

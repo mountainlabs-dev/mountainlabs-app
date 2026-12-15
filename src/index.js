@@ -211,6 +211,17 @@ function showAboutWindow() {
   });
 }
 
+// The user guide in the app's language. The website redirects these addresses to the current guide,
+// so a new edition needs no new app. The Japanese one ends in "jp".
+const GUIDE_URLS = {
+  en: 'https://mountainlabs.io/odak_guide_en',
+  tr: 'https://mountainlabs.io/odak_guide_tr',
+  de: 'https://mountainlabs.io/odak_guide_de',
+  ja: 'https://mountainlabs.io/odak_guide_jp',
+};
+const openGuide = () => shell.openExternal(GUIDE_URLS[language()]);
+ipcMain.on('open-guide', openGuide);
+
 /** Ask the window to do something (menu, tray); shows it first. */
 function command(name, data) {
   showMainWindow();
@@ -291,6 +302,7 @@ function createMenu() {
       label: tm('Help'),
       role: 'help',
       submenu: [
+        { label: tm('User Guide'), click: openGuide },
         { label: tm('Limits and Sources'), click: () => command('limits') },
         sep,
         {

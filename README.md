@@ -24,6 +24,7 @@ A desktop application built with Electron for interfacing with ODAK Air Quality 
 - **Air alerts**: A notification on the computer when CO₂, dust or TVOC turns Poor while Odak is connected (Settings turns them off)
 - **Bird**: The bird that lives on Odak, with its mood, health and growth (firmware 2.9.18 or 1.8.0 and later)
 - **Support report**: Saves one text file with the version, settings, calibration and diagnostics of the connected Odak, to send to Mountain Labs
+- **User guide**: Opens the Odak guide in the app's language in the browser (`mountainlabs.io/odak_guide_en`, `_tr`, `_de`, `_jp`)
 - **App updates**: Says when a newer version of the app is published on GitHub; see [docs/PUBLISHING.md](./docs/PUBLISHING.md)
 - **Auto Reconnect**: Reconnects by itself after a system reset, firmware update or replug
 

@@ -747,4 +747,5 @@ export default {
   "Sun: grew up with clean days": "Sonne: an sauberen Tagen gewachsen",
   "Wind: grew up with your actions": "Wind: durch Ihre Aktionen gewachsen",
   "Night: grew up with clean nights": "Nacht: in sauberen Nächten gewachsen",
+  "User guide": "Bedienungsanleitung",
 };

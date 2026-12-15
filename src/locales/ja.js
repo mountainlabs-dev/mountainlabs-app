@@ -748,4 +748,5 @@ export default {
   "Sun: grew up with clean days": "太陽: きれいな日に育った",
   "Wind: grew up with your actions": "風: あなたの行動で育った",
   "Night: grew up with clean nights": "夜: きれいな夜に育った",
+  "User guide": "使い方ガイド",
 };

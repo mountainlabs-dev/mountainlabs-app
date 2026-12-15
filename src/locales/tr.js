@@ -955,4 +955,5 @@ export default {
   "Sun: grew up with clean days": "Güneş: temiz günlerle büyüdü",
   "Wind: grew up with your actions": "Rüzgar: yaptıklarınızla büyüdü",
   "Night: grew up with clean nights": "Gece: temiz gecelerle büyüdü",
+  "User guide": "Kullanım kılavuzu",
 };

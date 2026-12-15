@@ -19,6 +19,7 @@ contextBridge.exposeInMainWorld('api', {
   quitReady: () => ipcRenderer.send('quit-ready'),
   notify: (notification) => ipcRenderer.send('notify', notification),   // { title, body }
   appVersions: () => ipcRenderer.invoke('app-versions'),
+  openGuide: () => ipcRenderer.send('open-guide'),
   saveSupportReport: (content) => ipcRenderer.invoke('support-report-save', content),
   // Menu, tray and quit: { name: 'page' | 'sync' | 'export' | 'settings' | 'quit', data }
   onAppCommand: (callback) => {

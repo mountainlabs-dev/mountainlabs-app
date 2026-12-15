@@ -159,6 +159,7 @@ body.platform-mac .shell::before {
 }
 .nav-item:hover { background: rgba(44, 89, 68, 0.08); }
 .nav-item.on { background: #D9E3DC; color: var(--brand-dark); font-weight: 600; }
+.nav-out { margin-left: auto; color: var(--muted); }   /* opens in the browser */
 .sb-grow { flex-grow: 1; }
 .sb-archive {
   background: var(--bg);
