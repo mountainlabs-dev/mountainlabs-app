@@ -85,7 +85,7 @@ odanın kendi ortalamasına göre uyum sağlar.
 | Ölçüm | Uyarı | Kaynak |
 |---|---|---|
 | Sıcaklık | < 18 °C veya > 26 °C | WHO Konut ve Sağlık Kılavuzu 2018 (soğuk mevsimde en az 18 °C); ASR A3.5 (çalışma odaları en fazla 26 °C) |
-| Bağıl nem | < %30 veya > %60 | UBA: konfor aralığı yaklaşık %30–65; küf riski %60'ın üstünde belirgin artar, %40–60 önerilir |
+| Bağıl nem | < %40 veya > %60 | UBA %40–60 önerir; küf riski %60'ın üstünde belirgin artar |
 
 ## 4. Anasayfa Hava Kalitesi İndeksi (IAQ, 0–500)
 
@@ -127,14 +127,16 @@ Koçun iklim bantları:
 
 | Risk / eylem | Eşikler |
 |---|---|
-| Alerji (nem, günlük ortalama) | ≤ %50 düşük, ≤ %60, ≤ %70, > %70 çok yüksek |
+| Alerji (nem) | ≤ %60 düşük, ≤ %70 yüksek, > %70 çok yüksek |
 | Enfeksiyon | CO2 yaprağı; nem < %40 veya PM2.5 siyah yaprak bir kademe artırır |
-| Yorgunluk | sıcaklık > 26 °C (1), > 28 °C (2); nem < %30 (1) |
+| Yorgunluk | sıcaklık > 26 °C (1), > 28 °C (2); nem < %40 (1) |
 | Odak | sıcaklık 20–25 °C iyi; < 20 veya > 25 °C (1); > 27 °C (2) |
 | Uyku (gece sıcaklığı) | ≤ 24 °C iyi, ≤ 26 °C orta, > 26 °C zayıf |
-| Nemi düşür / artır | > %60 / < %35 |
+| Nemi düşür / artır | > %60 / < %40 |
 | Odayı serinlet | > 26 °C (> 28 °C ciddi) |
-| Su iç | > 27 °C veya nem < %30 |
+| Su iç | > 27 °C veya nem < %40 |
+
+Kuru hava kartları (nemi artır, su iç) birlikte günde en çok 3 kez, 5 saat arayla çıkar.
 
 Koçun dayandığı çalışmalar `docs/air_coach_model.md` "Sources" bölümünde (13 kaynak).
 
@@ -183,9 +185,9 @@ Koçun dayandığı çalışmalar `docs/air_coach_model.md` "Sources" bölümün
   üstünde (Alman işyeri kuralı ASR A3.5) uyarır.
 
 **Nem**
-- EN: Odak warns below 30 % and above 60 %. Very dry air irritates eyes and airways; above 60 %
+- EN: Odak warns below 40 % and above 60 %. Dry air irritates eyes and airways; above 60 %
   the risk of mould rises clearly. Germany's UBA recommends 40–60 %.
-- TR: Odak %30 altında ve %60 üstünde uyarır. Çok kuru hava göz ve solunum yollarını tahriş eder;
+- TR: Odak %40 altında ve %60 üstünde uyarır. Kuru hava göz ve solunum yollarını tahriş eder;
   %60 üstünde küf riski belirgin artar. UBA %40–60 arasını önerir.
 
 **IAQ indeksi**

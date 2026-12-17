@@ -38,7 +38,7 @@ export const LIMITS = {
   pm10: { label: 'PM10', unit: 'µg/m³', rows: pm(45, 75, 150), sources: ['who2021'] },
   voc: { label: 'TVOC', unit: 'mg/m³', rows: [[0, `≤ ${n(0.5, 2)}`], [1, `${n(0.51, 2)} – ${n(0.95, 2)}`], [2, `> ${n(0.95, 2)}`]], sources: ['reset', 'well', 'ubaAir'] },
   temp: { label: t('Temperature'), unit: '°C', climate: [['mid', t('Too cool'), '< 18'], ['good', t('Comfortable'), '18 – 26'], ['mid', t('Too warm'), '> 26']], note: CHARGING_NOTE, sources: ['whoHousing', 'asrA35'] },
-  hum: { label: t('Humidity'), unit: '%', climate: [['mid', t('Too dry'), '< 30'], ['good', t('Comfortable'), '30 – 60'], ['mid', t('Damp'), '> 60']], note: CHARGING_NOTE, sources: ['ubaMould'] },
+  hum: { label: t('Humidity'), unit: '%', climate: [['mid', t('Too dry'), '< 40'], ['good', t('Comfortable'), '40 – 60'], ['mid', t('Damp'), '> 60']], note: CHARGING_NOTE, sources: ['ubaMould'] },
 };
 LIMITS.pm1 = LIMITS.pm25;
 

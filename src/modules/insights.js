@@ -132,12 +132,10 @@ export const PRIORITIES = [
   { key: 'focus', name: t('Focus & productivity'), icon: 'bi-bullseye', color: '#6f42c1', exposure: t('stale air or discomfort while working') },
 ];
 
-const band = (v, l1, l2, l3) => (v > l3 ? 3 : v > l2 ? 2 : v > l1 ? 1 : 0);
-
 /** Risk level 0-3 for one sample, as the firmware computes it. */
 export function riskLevels(s) {
   const voc = s.voc > 0 ? s.voc : 0;
-  const rh = Number.isFinite(s.hum) ? s.hum : 45;
+  const rh = Number.isFinite(s.hum) ? Math.round(s.hum) : 45;   // whole %, as shown
   const temp = Number.isFinite(s.temp) ? s.temp : 22;
   const pm10 = Number.isFinite(s.pm10) ? s.pm10 : 0;
 
@@ -146,12 +144,12 @@ export function riskLevels(s) {
   const pm = pmLevel(s.pm25);
   const vocLeaf = voc ? vocLevel(tvocOf(voc)) : 0;
 
-  const allergy = Math.max(pm, pm10Level(pm10), band(rh, 50, 60, 70), vocLeaf);
+  const allergy = Math.max(pm, pm10Level(pm10), rh > 70 ? 3 : rh > 60 ? 2 : 0, vocLeaf);
 
   let infection = co2;
   if ((rh < 40 || pm >= 2) && infection < 3) infection++;
 
-  const fatigue = Math.max(co2, vocLeaf, Math.max(0, pm - 1), temp > 28 ? 2 : temp > 26 ? 1 : 0, rh < 30 ? 1 : 0);
+  const fatigue = Math.max(co2, vocLeaf, Math.max(0, pm - 1), temp > 28 ? 2 : temp > 26 ? 1 : 0, rh < 40 ? 1 : 0);
 
   const focus = Math.max(co2, vocLeaf, temp > 27 ? 2 : (temp > 25 || temp < 20) ? 1 : 0);
 

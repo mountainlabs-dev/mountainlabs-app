@@ -63,7 +63,8 @@ function badgeFor(metric, value, { charging = false } = {}) {
   }
   if (metric === 'hum') {
     if (charging) return [t('Charging'), 'info'];
-    return value < 30 ? [t('Dry'), 'mid'] : value > 60 ? [t('Damp'), 'mid'] : [t('Good'), 'good'];
+    const shown = Math.round(value);
+    return shown < 40 ? [t('Dry'), 'mid'] : shown > 60 ? [t('Damp'), 'mid'] : [t('Good'), 'good'];
   }
   return [t('Info'), 'info'];
 }
