@@ -695,7 +695,7 @@ body.platform-mac .shell::before {
   margin: auto;
 }
 .setup-top { display: flex; justify-content: space-between; align-items: center; }
-.setup-logo { width: 44px; height: 44px; border-radius: 11px; background: var(--brand); display: flex; align-items: center; justify-content: center; }
+.setup-logo { width: 44px; height: 44px; border-radius: 11px; }
 .setup-text { display: flex; flex-direction: column; gap: 8px; }
 .setup-text h1 { font-size: 26px; }
 .setup-text p { margin: 0; font-size: 15px; color: var(--text-2); line-height: 1.55; }
