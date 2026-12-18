@@ -22,6 +22,7 @@ const UDISKS_AFTER_MS = 6000;        // give the desktop this long to mount it b
 // a device that has really stopped. The system can still be writing after the copy returns.
 const COPY_TIMEOUT_MS = 180000;
 const REBOOT_TIMEOUT_MS = 60000;
+const PORT_GONE_MS = 3000;           // how long a port that failed to open may take to disappear
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -56,6 +57,16 @@ function findBootloaderDrive(roots = mediaRoots()) {
   return null;
 }
 
+/** Whether the port disappears, which is what it does when Odak restarts. */
+async function portGone(portPath) {
+  const started = Date.now();
+  while (fs.existsSync(portPath)) {
+    if (Date.now() - started >= PORT_GONE_MS) return false;
+    await sleep(100);
+  }
+  return true;
+}
+
 /** Open the port at 1200 baud and close it: the Pico SDK reboots into the bootloader. */
 async function resetToBootloader(portPath) {
   const port = new SerialPort({ path: portPath, baudRate: BOOTLOADER_BAUD, autoOpen: false });
@@ -63,6 +74,9 @@ async function resetToBootloader(portPath) {
     await new Promise((resolve, reject) => port.open((err) => (err ? reject(err) : resolve())));
   } catch (err) {
     if (/permission denied|EACCES/i.test(err.message)) throw new FlashError(err.message, 'permission');
+    // Odak can restart before the port has finished opening, and opening then fails ("invalid
+    // argument" on macOS) although the reset worked.
+    if (await portGone(portPath)) return;
     throw err;
   }
   await new Promise((resolve) => port.close(() => resolve()));  // the device may already be gone

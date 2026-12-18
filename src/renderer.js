@@ -93,7 +93,7 @@ document.addEventListener('DOMContentLoaded', () => {
   // How long the device may stay busy (boot, PM warm-up, measurement) before it reads commands
   const DEVICE_READY_TIMEOUT_MS = 90000;
   const AUTO_TIME_KEY = 'odak.autoSetTime';
-  const BOARD_KEY = 'odak.board';
+  const RESTART_MS = 30000;       // after an update, how long Odak may take to come back
   const VIEWED_KEY = 'odak.viewedDevice';
   const BACKGROUND_SYNC_MS = 10 * 60 * 1000;
   const fw = {
@@ -199,20 +199,13 @@ document.addEventListener('DOMContentLoaded', () => {
     byId('cal-restore').addEventListener('click', restoreCalibration);
     byId('cal-open').addEventListener('click', openCalibrationFile);
     byId('cal-save').addEventListener('click', saveCalibrationFile);
-    byId('fw-board-select').addEventListener('change', () => {
-      try { localStorage.setItem(BOARD_KEY, byId('fw-board-select').value); } catch (e) { /* ignore */ }
-      renderFirmware();
-    });
+    byId('fw-board-select').addEventListener('change', renderFirmware);
     byId('fw-modal-update').addEventListener('click', () => {
       bootstrap.Modal.getOrCreateInstance(byId('fw-modal')).hide();
       showPage('device');
       installLatestFirmware();
     });
-    try {
-      const savedBoard = localStorage.getItem(BOARD_KEY);
-      if (savedBoard) byId('fw-board-select').value = savedBoard;
-    } catch (e) { /* ignore */ }
-    
+
     // Device clock
     setTimeBtn.addEventListener('click', () => setDeviceTime());
     try {
@@ -784,14 +777,8 @@ document.addEventListener('DOMContentLoaded', () => {
     showEnclosure(null);
     setCalibrationStatus('');
     renderCalibrationButtons();
-    // Forget the board: another Odak may be plugged in next. The dropdown keeps the last one as a suggestion.
-    if (!firmwareUpdating) {
-      if (fw.board) byId('fw-board-select').value = fw.board;
-      fw.version = null;
-      fw.board = null;
-      fw.readState = 'none';
-      renderFirmware();
-    }
+    // Forget the board: another Odak may be plugged in next
+    if (!firmwareUpdating) setDeviceFirmware(null, 'none');
     clockDevice.textContent = t('Odak is not connected');
     renderShell();
     if (currentPage === 'today') todayView.render();
@@ -2864,8 +2851,9 @@ document.addEventListener('DOMContentLoaded', () => {
   // ─── Firmware updates ───────────────────────────────────────────────────────
   // The app reads the firmware version ($PRINT_VERSION, "v2.9"): firmware 1.x runs on the original
   // board (v1), 2.x on the new board (v2). It compares that with the firmware list, offers the
-  // update, downloads the right file for the board and flashes it. When the version can't be read,
-  // the user reads it on Odak's start-up screen and picks the board.
+  // update, downloads the right file for the board and flashes it. The install button stays off until
+  // the version has been read. When it can't be read, the user reads it on Odak's start-up screen and
+  // picks the board.
   
   function compareVersions(a, b) {
     const pa = String(a).split('.').map(Number);
@@ -2887,20 +2875,28 @@ document.addEventListener('DOMContentLoaded', () => {
     return v || null;
   }
   
-  /** The board to update: read from the device, else the one the user picked. */
+  /**
+   * The board to update: read from the device. Only when the device can't say it, the one the user
+   * picked for it. Never a board remembered from before: it may have been another Odak.
+   */
   function targetBoard() {
-    return fw.board || chosenBoard();
+    return fw.readState === 'checking' ? null : fw.board || chosenBoard();
   }
   
-  /** Called with the $PRINT_VERSION reply (null = not connected / gone). */
+  /**
+   * Called with the $PRINT_VERSION reply (null = no reply), or with a state: 'checking' (being read,
+   * or restarting after an update) or 'none' (not connected). Both forget the last device.
+   */
   function setDeviceFirmware(reply, state) {
     if (state) {
+      fw.version = null;
+      fw.board = null;
       fw.readState = state;
+      byId('fw-board-select').value = '';
     } else if (reply && /^v\d+\.\d+/.test(reply)) {
       fw.version = reply.slice(1).trim();
       fw.board = `v${fw.version.split('.')[0]}`;
       fw.readState = 'ok';
-      try { localStorage.setItem(BOARD_KEY, fw.board); } catch (e) { /* ignore */ }
     } else {
       fw.version = null;
       fw.board = null;
@@ -2961,7 +2957,7 @@ document.addEventListener('DOMContentLoaded', () => {
     notes.textContent = notesText;
   
     // Ask for the board when the device can't tell us
-    const needBoard = fw.readState === 'unknown' || fw.readState === 'no-reply' || (!isConnected && !fw.board);
+    const needBoard = fw.readState === 'unknown' || fw.readState === 'no-reply' || (!isConnected && fw.readState === 'none');
     byId('fw-unknown').classList.toggle('d-none', !needBoard);
     byId('fw-unknown-why').textContent = fw.readState === 'unknown'
       ? t('This Odak runs firmware that is too old to report its version.')
@@ -2992,7 +2988,7 @@ document.addEventListener('DOMContentLoaded', () => {
       return null;
     }
     if (!board) {
-      setFirmwareState('bi-question-circle', isConnected ? t('Choose your board below') : t('Waiting for the device'), '');
+      setFirmwareState('bi-question-circle', isConnected && fw.readState !== 'checking' ? t('Choose your board below') : t('Waiting for the device'), '');
       install.disabled = true;
       byId('fw-install-text').textContent = t('Install update');
       note.textContent = '';
@@ -3153,6 +3149,9 @@ document.addEventListener('DOMContentLoaded', () => {
                         updateStatus.innerHTML = wasConnected
           ? `<div class="alert alert-success">${t('Installed {label}. Odak is restarting; the app reconnects by itself.', { label })}</div>`
           : `<div class="alert alert-success">${t('Installed {label}.', { label })}</div>`;
+        // The version is a new one now: nothing to install until Odak is back and has reported it
+        setDeviceFirmware(null, 'checking');
+        setTimeout(() => { if (!isConnected && !firmwareUpdating && fw.readState === 'checking') setDeviceFirmware(null, 'none'); }, RESTART_MS);
       } else {
         updateProgress.style.width = '100%';
                 updateProgressContainer.classList.add('danger');
