@@ -68,6 +68,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const statElevation = document.getElementById('stat-elevation');
   const statBattery = document.getElementById('stat-batt');
   const infoFirmware = document.getElementById('info-firmware');
+  const infoEnclosure = document.getElementById('info-enclosure');
   const infoBatteryV = document.getElementById('info-battery-v');
   const logCount = document.getElementById('log-count');
   
@@ -200,6 +201,7 @@ document.addEventListener('DOMContentLoaded', () => {
     selectFirmwareBtn.addEventListener('click', selectFirmwareFile);
     updateFirmwareBtn.addEventListener('click', updateFirmware);
     byId('fw-install').addEventListener('click', installLatestFirmware);
+    byId('enclosure-edit-btn').addEventListener('click', () => { if (isConnected) askEnclosure(connectionSeq); });
     byId('fw-check').addEventListener('click', loadFirmwareList);
     byId('firmware-tab').addEventListener('shown.bs.tab', () => {
       if (!fw.boards && !fw.loading) loadFirmwareList();
@@ -315,18 +317,26 @@ document.addEventListener('DOMContentLoaded', () => {
       byId('name-modal-text').textContent = text;
       input.placeholder = placeholder;
       input.value = value;
+      let shown = false;
+      let answered = false;
       const finish = (result) => {
-        byId('name-form').onsubmit = null;
-        byId('name-skip').onclick = null;
+        if (answered) return;
+        answered = true;
         byId('name-modal').addEventListener('hidden.bs.modal', () => resolve(result), { once: true });
-        modal.hide();
+        if (shown) modal.hide();     // Bootstrap ignores hide() while it is still fading in
       };
+      // Stays in place after the answer: without it a second click on Save submits the
+      // form, which reloads the page and loses the connection.
       byId('name-form').onsubmit = (event) => {
         event.preventDefault();
         finish(input.value.trim() || null);
       };
       byId('name-skip').onclick = () => finish(null);
-      byId('name-modal').addEventListener('shown.bs.modal', () => input.select(), { once: true });
+      byId('name-modal').addEventListener('shown.bs.modal', () => {
+        shown = true;
+        if (answered) modal.hide();
+        else input.select();
+      }, { once: true });
       modal.show();
     });
     nameDialogs = nameDialogs.then(ask);
@@ -576,6 +586,7 @@ document.addEventListener('DOMContentLoaded', () => {
         expectingClose = false;
         connectionSeq++;
         cancelLineWaiters();
+        closeEnclosureDialog();
         finishHistoryDump(t('Disconnected during the download.'));
         showDisconnected();
         addToCliOutput(t('Disconnected from device'), 'cli-command');
@@ -598,6 +609,7 @@ document.addEventListener('DOMContentLoaded', () => {
   function showDisconnected() {
     connectedDevice = null;
     showConnectedDevice();
+    showEnclosure(null);
     connectionStatus.innerHTML = `<span class="badge disconnected"><i class="bi bi-broadcast me-1"></i> ${t('Disconnected')}</span>`;
     connectBtn.disabled = false;
     disconnectBtn.disabled = true;
@@ -625,6 +637,7 @@ document.addEventListener('DOMContentLoaded', () => {
     isConnected = false;
     connectionSeq++;
     cancelLineWaiters();
+    closeEnclosureDialog();
     finishHistoryDump(t('The device disconnected during the download.'));
     
     if (expectingClose) {
@@ -751,7 +764,96 @@ document.addEventListener('DOMContentLoaded', () => {
     if (autoTimeToggle.checked) await setDeviceTime({ seq, alreadyReady: true });
     else await refreshDeviceTime(seq);
     if (seq === connectionSeq) await readDeviceSchedule({ seq, alreadyReady: true });
+    if (seq === connectionSeq) await readDeviceSpecs(seq);
     if (seq === connectionSeq) await readDevicePriorities(seq);
+    if (seq === connectionSeq) await askEnclosureOnce(seq);
+  }
+  
+  // ─── Enclosure type ─────────────────────────────────────────────────────────
+  // The device stores what it is: $GET_SPECS → "SPECS,board=v2,enclosure=UNSET,default=PLA,fw=2.9.22".
+  // UNSET after an update from older firmware: ask, and save it with $SET_ENCLOSURE,<type>.
+  // "Not now" is remembered until the app restarts; the pencil in Device info asks again.
+  const ENCLOSURE_NAMES = { PLA: 'Plastic (PLA)', WOOD: 'Wood', UNSET: 'not set' };
+  const enclosureSkipped = new Set();
+  let enclosure = null;              // as last read from the connected device
+  let closeEnclosureDialog = () => {};
+  
+  function showEnclosure(type) {
+    enclosure = type;
+    infoEnclosure.textContent = type === null ? '--' : ENCLOSURE_NAMES[type] ? t(ENCLOSURE_NAMES[type]) : type;
+    byId('enclosure-edit-btn').classList.toggle('d-none', type === null);
+  }
+  
+  /** The enclosure in a SPECS line, or null. */
+  function enclosureIn(reply) {
+    return /^SPECS,.*\benclosure=([A-Z0-9_]+)/.exec(reply || '')?.[1] ?? null;
+  }
+  
+  async function readDeviceSpecs(seq) {
+    const reply = await request('$GET_SPECS', (l) => l.startsWith('SPECS,') || l.includes('Unknown command: GET_SPECS'), 5000);
+    if (seq !== connectionSeq) return;
+    showEnclosure(enclosureIn(reply));
+    if (reply?.includes('Unknown command')) infoEnclosure.textContent = t('needs newer firmware');
+  }
+  
+  async function askEnclosureOnce(seq) {
+    if (enclosure !== 'UNSET') return;
+    await deviceIdentified;   // not on top of the question about the device's name
+    await firmwareOfferClosed();
+    if (seq !== connectionSeq || enclosure !== 'UNSET' || enclosureSkipped.has(connectedDevice?.id)) return;
+    await askEnclosure(seq);
+  }
+  
+  /** Resolves when the firmware question is not (or no longer) on screen. */
+  function firmwareOfferClosed() {
+    const modal = byId('fw-modal');
+    if (!modal.classList.contains('show')) return Promise.resolve();
+    return new Promise((resolve) => modal.addEventListener('hidden.bs.modal', resolve, { once: true }));
+  }
+  
+  /** Show the enclosure dialog after any open one and save the answer on the device. */
+  async function askEnclosure(seq) {
+    const ask = () => new Promise((resolve) => {
+      if (seq !== connectionSeq) return resolve(null);
+      const el = byId('enclosure-modal');
+      const modal = bootstrap.Modal.getOrCreateInstance(el);
+      let shown = false;
+      let answer;                    // undefined until answered; null = not now or disconnected
+      const finish = (result) => {
+        if (answer !== undefined) return;
+        answer = result;
+        if (shown) modal.hide();     // Bootstrap ignores hide() while it is still fading in
+      };
+      el.addEventListener('shown.bs.modal', () => { shown = true; if (answer !== undefined) modal.hide(); }, { once: true });
+      el.addEventListener('hidden.bs.modal', () => { closeEnclosureDialog = () => {}; resolve(answer); }, { once: true });
+      for (const button of el.querySelectorAll('[data-enclosure]')) {
+        button.classList.toggle('active', button.dataset.enclosure === enclosure);
+        button.onclick = () => finish(button.dataset.enclosure);
+      }
+      byId('enclosure-skip').onclick = () => {
+        if (connectedDevice) enclosureSkipped.add(connectedDevice.id);
+        finish(null);
+      };
+      closeEnclosureDialog = () => finish(null);
+      modal.show();
+    });
+    nameDialogs = nameDialogs.then(ask);
+    const type = await nameDialogs;
+    if (type && seq === connectionSeq) await saveEnclosure(seq, type);
+  }
+  
+  async function saveEnclosure(seq, type) {
+    const before = enclosure;
+    infoEnclosure.textContent = t('saving…');
+    byId('enclosure-edit-btn').classList.add('d-none');
+    const ready = await waitForDeviceReady(seq);
+    const reply = ready
+      ? await request(`$SET_ENCLOSURE,${type}`, (l) => /^(SPECS,|Enclosure not saved|Unknown enclosure)/.test(l), 5000)
+      : null;
+    if (seq !== connectionSeq) return;
+    const saved = enclosureIn(reply) === type;
+    showEnclosure(saved ? type : before);
+    if (!saved) displayError({ message: t('The enclosure type was not saved'), details: reply || t('The device did not respond.') });
   }
   
   // ─── Device clock ───────────────────────────────────────────────────────────
@@ -1947,6 +2049,8 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!offer || fw.offered.has(key)) return;
     fw.offered.add(key);
     await deviceIdentified;   // not on top of the question about the device's name
+    await nameDialogs;        // or about its enclosure
+    if (seq !== connectionSeq) { fw.offered.delete(key); return; }
     byId('fw-modal-text').textContent = t(fw.board === 'v1'
       ? 'Odak firmware v{version} is available for your original (v1) board. You have v{installed}. Update now?'
       : 'Odak firmware v{version} is available for your v2 board. You have v{installed}. Update now?', { version: offer.version, installed: fw.version });

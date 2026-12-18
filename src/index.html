@@ -83,6 +83,10 @@
                   <button id="device-rename-btn" class="btn btn-link btn-sm p-0 ms-1 d-none" title="Rename this device"><i class="bi bi-pencil"></i></button>
                 </td></tr>
                 <tr><th>Firmware</th><td id="info-firmware">--</td></tr>
+                <tr><th>Enclosure</th><td>
+                  <span id="info-enclosure">--</span>
+                  <button id="enclosure-edit-btn" class="btn btn-link btn-sm p-0 ms-1 d-none" title="Change the enclosure type"><i class="bi bi-pencil"></i></button>
+                </td></tr>
                 <tr><th>Battery</th><td id="info-battery-v">--</td></tr>
               </tbody>
             </table>
@@ -610,6 +614,11 @@
                           </button>
                         </div>
                         <div class="col-auto">
+                          <button class="btn btn-sm cmd-btn cmd-btn-common" data-cmd="GET_SPECS" data-immediate="true">
+                            <i class="bi bi-box me-1"></i> GET_SPECS
+                          </button>
+                        </div>
+                        <div class="col-auto">
                           <button class="btn btn-sm cmd-btn cmd-btn-common" data-cmd="DATA_STATUS" data-immediate="true">
                             <i class="bi bi-database me-1"></i> DATA_STATUS
                           </button>
@@ -939,6 +948,25 @@
           <button type="submit" class="btn btn-primary" id="name-save">Save</button>
         </div>
       </form>
+    </div>
+  </div>
+
+  <!-- Asked once for an Odak that has no enclosure type stored -->
+  <div class="modal fade" id="enclosure-modal" tabindex="-1" aria-labelledby="enclosure-modal-title" aria-hidden="true" data-bs-backdrop="static" data-bs-keyboard="false">
+    <div class="modal-dialog modal-dialog-centered">
+      <div class="modal-content">
+        <div class="modal-body p-4">
+          <h5 class="fw-semibold mb-2" id="enclosure-modal-title">Which enclosure does this Odak have?</h5>
+          <p class="text-muted mb-3">Odak warms up while it charges, and each enclosure warms up differently. The answer is stored on the device, so its readings stay right while charging.</p>
+          <div class="d-grid gap-2">
+            <button type="button" class="btn btn-outline-primary" data-enclosure="PLA">Plastic (PLA)</button>
+            <button type="button" class="btn btn-outline-primary" data-enclosure="WOOD">Wood</button>
+          </div>
+        </div>
+        <div class="modal-footer border-0 pt-0 px-4 pb-4">
+          <button type="button" class="btn btn-link text-muted" id="enclosure-skip">Not now</button>
+        </div>
+      </div>
     </div>
   </div>
 

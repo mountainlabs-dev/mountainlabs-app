@@ -211,6 +211,18 @@ export default {
   'checking…': 'denetleniyor…',
   'no reply': 'yanıt yok',
   'older firmware (no version command)': 'eski yazılım (sürüm komutu yok)',
+
+  // ─── Enclosure type ───────────────────────────────────────────────────────
+  'Enclosure': 'Kasa',
+  'Change the enclosure type': 'Kasa tipini değiştir',
+  'Which enclosure does this Odak have?': 'Bu Odak’ın kasası hangisi?',
+  'Odak warms up while it charges, and each enclosure warms up differently. The answer is stored on the device, so its readings stay right while charging.': 'Odak şarj olurken ısınır ve her kasa farklı ısınır. Yanıtınız cihaza kaydedilir; böylece şarj sırasında ölçümler doğru kalır.',
+  'Plastic (PLA)': 'Plastik (PLA)',
+  'Wood': 'Ahşap',
+  'not set': 'kayıtlı değil',
+  'needs newer firmware': 'daha yeni yazılım gerekir',
+  'saving…': 'kaydediliyor…',
+  'The enclosure type was not saved': 'Kasa tipi kaydedilemedi',
   'Not connected to device': 'Cihaza bağlı değil',
 
   // ─── Device clock ─────────────────────────────────────────────────────────

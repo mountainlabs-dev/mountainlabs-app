@@ -61,6 +61,15 @@ All commands must begin with a dollar sign ($) and end with a newline character.
 | CAL_PRINT | Display all calibration values | $CAL_PRINT |
 | CAL_RESET | Reset all calibration values to defaults | $CAL_RESET |
 
+## Device Specs Commands
+
+| Command | Description | Example |
+| --- | --- | --- |
+| GET_SPECS | Show the board, enclosure type and firmware version | $GET_SPECS |
+| SET_ENCLOSURE | Save the enclosure type: PLA or WOOD | $SET_ENCLOSURE,WOOD |
+
+Both answer with one line, for example `SPECS,board=v2,enclosure=WOOD,default=PLA,fw=2.9.22`. `enclosure=UNSET` means none is saved yet; the app then asks for it once when it connects. Needs firmware 2.9.22 or 1.8.1.
+
 ## Settings Commands
 
 | Command | Description | Example |

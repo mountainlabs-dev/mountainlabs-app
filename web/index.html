@@ -57,9 +57,21 @@
             <table class="table table-sm small mb-0 readings-table">
               <tbody>
                 <tr><th>Firmware</th><td id="info-firmware">--</td></tr>
+                <tr><th>Enclosure</th><td>
+                  <span id="info-enclosure">--</span>
+                  <button id="enclosure-edit-btn" class="btn btn-link btn-sm p-0 ms-1 d-none" title="Change the enclosure type"><i class="bi bi-pencil"></i></button>
+                </td></tr>
                 <tr><th>Battery</th><td id="info-battery-v">--</td></tr>
               </tbody>
             </table>
+            <!-- Asked once for an Odak that has no enclosure type stored -->
+            <div id="enclosure-ask" class="alert alert-info small mt-3 mb-0 d-none">
+              <b>Which enclosure does this Odak have?</b>
+              <p class="mb-2">Odak warms up while it charges, and each enclosure warms up differently. The answer is stored on the device, so its readings stay right while charging.</p>
+              <button type="button" class="btn btn-sm btn-primary" data-enclosure="PLA">Plastic (PLA)</button>
+              <button type="button" class="btn btn-sm btn-primary" data-enclosure="WOOD">Wood</button>
+              <button type="button" class="btn btn-sm btn-link text-muted" id="enclosure-skip">Not now</button>
+            </div>
           </div>
         </div>
 
@@ -314,6 +326,7 @@
                         <div class="col-auto"><button class="btn btn-sm cmd-btn cmd-btn-common" data-cmd="GET_SETTINGS" data-immediate="true"><i class="bi bi-gear me-1"></i> GET_SETTINGS</button></div>
                         <div class="col-auto"><button class="btn btn-sm cmd-btn cmd-btn-common" data-cmd="PRINT_VERSION" data-immediate="true"><i class="bi bi-tag me-1"></i> PRINT_VERSION</button></div>
                         <div class="col-auto"><button class="btn btn-sm cmd-btn cmd-btn-common" data-cmd="GET_TIME" data-immediate="true"><i class="bi bi-clock me-1"></i> GET_TIME</button></div>
+                        <div class="col-auto"><button class="btn btn-sm cmd-btn cmd-btn-common" data-cmd="GET_SPECS" data-immediate="true"><i class="bi bi-box me-1"></i> GET_SPECS</button></div>
                         <div class="col-auto"><button class="btn btn-sm cmd-btn cmd-btn-common" data-cmd="SYS_RST" data-immediate="true"><i class="bi bi-arrow-clockwise me-1"></i> SYS_RST</button></div>
                         <div class="col-auto"><button class="btn btn-sm cmd-btn cmd-btn-common" data-cmd="EXIT" data-immediate="true"><i class="bi bi-box-arrow-right me-1"></i> EXIT</button></div>
                         <div class="col-auto"><button class="btn btn-sm cmd-btn cmd-btn-common" data-cmd="CAL_PRINT" data-immediate="true"><i class="bi bi-printer me-1"></i> CAL_PRINT</button></div>
