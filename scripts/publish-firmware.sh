@@ -37,8 +37,8 @@ if [[ $board == *-lite ]]; then
 fi
 
 # The file says what it is (ODAK_FIRMWARE_MARK in the firmware, from 2.9.34 on): it must be this board,
-# model and version. Older firmware has no mark; that is only possible for a standard Odak. The image
-# is the 256 bytes in each UF2 block, joined.
+# model and version. Only older firmware for a standard Odak may have no mark. The image is the 256
+# bytes in each UF2 block, joined.
 [[ $board == *-lite ]] && model=LITE || model=STANDARD
 mark=$(UF2="$uf2" node -e '
   const d = require("fs").readFileSync(process.env.UF2);
@@ -47,7 +47,9 @@ mark=$(UF2="$uf2" node -e '
   console.log((/ODAK-FW;[^\0\n]*;/.exec(Buffer.concat(parts).toString("latin1")) || [""])[0]);
 ')
 want="ODAK-FW;board=${board%-lite};model=$model;version=$version;"
-if [ -n "$mark" ] || [ "$model" = LITE ]; then
+IFS=. read -r major minor patch <<< "$version"
+marked=$(( 10#$major * 1000000 + 10#$minor * 1000 + 10#${patch:-0} >= 2009034 ))   # 2.9.34 or later
+if [ -n "$mark" ] || [ "$model" = LITE ] || [ "$marked" = 1 ]; then
   [ "$mark" = "$want" ] || die "$uf2 is marked '${mark:-nothing}', expected '$want'"
 fi
 work=$(mktemp -d)

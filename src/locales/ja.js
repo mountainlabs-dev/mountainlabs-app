@@ -512,6 +512,8 @@ export default {
   'Odak Lite firmware v{version} is available. You have v{installed}. Update now?': "Odak Lite用のファームウェアv{version}があります。現在はv{installed}です。今すぐアップデートしますか？",
   'This file is not for the connected Odak, so it was not installed.': "このファイルは接続中のOdak用ではないため、インストールしませんでした。",
   'The file is for {file}; {device} is connected.': "ファイルは{file}用です。接続中のデバイス：{device}。",
+  'This file is not for the Odak you chose, so it was not installed.': "このファイルは選択したOdak用ではないため、インストールしませんでした。",
+  'The file is for {file}; you chose {device} in the list.': "ファイルは{file}用です。一覧で選択したデバイス：{device}。",
   'The file does not say that it is for the Odak Lite.': "このファイルにはOdak Lite用であることを示す情報がありません。",
   'On the Odak Lite it comes from CO₂ alone.': "Odak LiteではCO₂だけから計算します。",
   "This firmware does not say whether it is an Odak or an Odak Lite, and its dust values do not show it yet.": "このファームウェアはOdakかOdak Liteかを報告せず、粉じんの値からもまだ判別できません。",

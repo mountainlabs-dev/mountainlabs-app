@@ -511,6 +511,8 @@ export default {
   'Odak Lite firmware v{version} is available. You have v{installed}. Update now?': "Für Odak Lite gibt es die Firmware v{version}. Installiert ist v{installed}. Jetzt aktualisieren?",
   'This file is not for the connected Odak, so it was not installed.': "Diese Datei ist nicht für den verbundenen Odak und wurde deshalb nicht installiert.",
   'The file is for {file}; {device} is connected.': "Die Datei ist für {file}; verbunden ist {device}.",
+  'This file is not for the Odak you chose, so it was not installed.': "Diese Datei ist nicht für den ausgewählten Odak und wurde deshalb nicht installiert.",
+  'The file is for {file}; you chose {device} in the list.': "Die Datei ist für {file}; in der Liste ausgewählt ist {device}.",
   'The file does not say that it is for the Odak Lite.': "Die Datei ist nicht als Firmware für Odak Lite gekennzeichnet.",
   'On the Odak Lite it comes from CO₂ alone.': "Bei Odak Lite wird er allein aus CO₂ berechnet.",
   "This firmware does not say whether it is an Odak or an Odak Lite, and its dust values do not show it yet.": "Diese Firmware meldet nicht, ob es ein Odak oder ein Odak Lite ist, und an den Staubwerten ist es noch nicht zu erkennen.",

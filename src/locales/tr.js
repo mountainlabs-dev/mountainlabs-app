@@ -363,6 +363,8 @@ export default {
   'Odak Lite firmware v{version} is available. You have v{installed}. Update now?': "Odak Lite için v{version} yazılımı çıktı. Sizde v{installed} var. Şimdi güncellensin mi?",
   'This file is not for the connected Odak, so it was not installed.': "Bu dosya bağlı olan Odak için değil, bu yüzden yüklenmedi.",
   'The file is for {file}; {device} is connected.': "Dosya {file} için; bağlı cihaz: {device}.",
+  'This file is not for the Odak you chose, so it was not installed.': "Bu dosya seçtiğiniz Odak için değil, bu yüzden yüklenmedi.",
+  'The file is for {file}; you chose {device} in the list.': "Dosya {file} için; listeden seçtiğiniz: {device}.",
   'The file does not say that it is for the Odak Lite.': "Dosyada Odak Lite için olduğunu gösteren işaret yok.",
   'On the Odak Lite it comes from CO₂ alone.': "Odak Lite'ta yalnızca CO₂'den hesaplanır.",
   "This firmware does not say whether it is an Odak or an Odak Lite, and its dust values do not show it yet.": "Bu yazılım, cihazın Odak mı yoksa Odak Lite mı olduğunu bildirmiyor. Toz değerlerinden de henüz anlaşılmıyor.",

@@ -207,6 +207,8 @@ function importDeviceNames() {
         if (typeof d.id !== 'string' || !d.id) continue;
         ensureDevice(d.id);
         if (typeof d.name === 'string' && d.name.trim()) db.prepare('UPDATE devices SET name = ? WHERE id = ?').run(d.name.trim().slice(0, 40), d.id);
+        // Only into a rebuilt archive: what this one knows came from the device itself
+        if (d.model === 'STANDARD' || d.model === 'LITE') db.prepare('UPDATE devices SET model = ? WHERE id = ? AND model IS NULL').run(d.model, d.id);
       }
     }
     writeDeviceNames();

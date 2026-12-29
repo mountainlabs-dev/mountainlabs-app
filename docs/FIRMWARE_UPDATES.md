@@ -20,7 +20,7 @@ newest one for that board and model, downloads it, checks it and flashes it. It 
    |---|---|
    | `model=` in the reply to `$GET_SPECS` | 2.9.33 or later |
    | `$GET_MODEL` → `MODEL,LITE` | 2.9.32 or later |
-   | what the archive remembers about this serial number | any |
+   | what the archive remembers about this serial number (never without one: such devices share an entry) | any |
    | live readings with CO2 but without a `pm2.5` field, or a `$CAL_PRINT` reply without dust and TVOC lines: Odak Lite | Odak Lite 2.8 |
    | measured dust, with no dust offset in its calibration: a normal Odak | v2 before 2.9.32 |
    | v1 board: always a normal Odak | v1 |
@@ -103,7 +103,9 @@ Three places check it:
 - the app, for a file picked by hand under *Install a firmware file*.
 
 A file without a mark is older firmware or firmware for the original board. It is accepted for a
-normal Odak and refused for an Odak Lite.
+normal Odak and refused for an Odak Lite. The publish script refuses one from version 2.9.34 on. When
+the device does not say what it is, a file picked by hand is checked against the user's choice in the
+list.
 
 The mark is about the file only. The code in both files is the same, and a device goes by the model it
 stores itself, so firmware from 2.9.33 on keeps working on either model.
