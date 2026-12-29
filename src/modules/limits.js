@@ -7,6 +7,7 @@
 
 import { t, locale, sentences } from '../i18n.js';
 import { LEVELS, escapeHtml } from './insights.js';
+import { isLite, measures } from './models.js';
 
 const n = (value, digits = 0) => value.toLocaleString(locale, { minimumFractionDigits: digits, maximumFractionDigits: digits, useGrouping: false });
 
@@ -42,6 +43,8 @@ export const LIMITS = {
 };
 LIMITS.pm1 = LIMITS.pm25;
 
+const LITE_IAQ_NOTE = t('On the Odak Lite it comes from CO₂ alone.');
+
 const ORDER = ['iaq', 'co2', 'pm25', 'pm10', 'voc', 'temp', 'hum'];
 const TONE = ['good', 'mid', 'high', 'high'];
 const DOT = { good: '#2E7D4F', mid: '#C98A2E' };
@@ -58,6 +61,12 @@ export class LimitsView {
       if (button) this.show(button.dataset.key);
     });
     document.addEventListener('odak:limits', (event) => this.open(event.detail));
+  }
+
+  /** The model of the shown device: no limits for what it doesn't measure. */
+  setModel(model) {
+    this.model = model;
+    for (const button of this.tabs.querySelectorAll('[data-key]')) button.classList.toggle('d-none', !measures(model, button.dataset.key));
   }
 
   open(key) {
@@ -84,7 +93,8 @@ export class LimitsView {
       const [name, url] = SOURCES[id];
       return `<a href="${escapeHtml(url)}" target="_blank" rel="noopener">${escapeHtml(name)}</a>`;
     }).join(' · ');
-    const note = m.note ? `<p class="limit-note small-text">${escapeHtml(m.note)}</p>` : '';
+    const text = key === 'iaq' && isLite(this.model) ? LITE_IAQ_NOTE : m.note;
+    const note = text ? `<p class="limit-note small-text">${escapeHtml(text)}</p>` : '';
     const sources = m.sources.length ? `<p class="limit-sources muted small-text">${escapeHtml(t('Sources'))}: ${links}</p>` : '';
     this.body.innerHTML = `<div class="limit-rows">${rows.join('')}</div>${note}${sources}`;
   }

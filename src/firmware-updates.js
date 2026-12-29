@@ -5,10 +5,13 @@
 //     "boards": {
 //       "v1": { "name": "Original board", "version": "1.7", "url": "https://.../odak-v1.7.uf2",
 //               "sha256": "<hex>", "notes": "What changed", "notes_tr": "Neler değişti", "notes_de": "Was ist neu", "date": "2026-10-24" },
-//       "v2": { ... }
+//       "v2": { ... },
+//       "v2-lite": { ... }
 //     }
 //   }
 // Board "v1" runs firmware 1.x, board "v2" runs 2.x: the major version number tells them apart.
+// "-lite" is the Odak Lite on that board. It has its own releases, and is never given the others:
+// firmware from before the Odak Lite does not run on it.
 // Every download is checked against its SHA-256 before it can be flashed.
 
 const { net } = require('electron');
@@ -44,13 +47,13 @@ async function fetchWithTimeout(url, ms) {
   }
 }
 
-/** The latest firmware per board: { v1: {...}, v2: {...} }. */
+/** The latest firmware per board and model: { v1: {...}, v2: {...}, 'v2-lite': {...} }. */
 async function getManifest() {
   const response = await fetchWithTimeout(manifestUrl(), TIMEOUT_MS);
   const data = await response.json();
   const boards = {};
   for (const [board, entry] of Object.entries((data && data.boards) || {})) {
-    if (!/^v\d+$/.test(board) || !entry || !/^\d+(\.\d+)+$/.test(String(entry.version))) continue;
+    if (!/^v\d+(-lite)?$/.test(board) || !entry || !/^\d+(\.\d+)+$/.test(String(entry.version))) continue;
     if (!entry.url || !/^[0-9a-f]{64}$/i.test(String(entry.sha256))) continue;
     boards[board] = {
       board,
@@ -71,6 +74,31 @@ const sha256File = (file) => new Promise((resolve, reject) => {
   const hash = crypto.createHash('sha256');
   fs.createReadStream(file).on('data', (d) => hash.update(d)).on('end', () => resolve(hash.digest('hex'))).on('error', reject);
 });
+
+/**
+ * What a firmware file is, from the mark in its image: { board: 'v2', model: 'LITE', version: '2.9.34' }.
+ * null without a mark: firmware from before 2.9.34 / the Odak Lite, or for the original board.
+ */
+function firmwareMark(data) {
+  // A UF2 block carries 256 bytes of the image after a 32-byte header; join them, so a mark on the
+  // border of two blocks is found too
+  const parts = [];
+  for (let at = 0; at + 512 <= data.length; at += 512) parts.push(data.subarray(at + 32, at + 32 + Math.min(data.readUInt32LE(at + 16), 476)));
+  const mark = /ODAK-FW;board=(v\d+);model=([A-Z]+);version=(\d+(?:\.\d+)+);/.exec(Buffer.concat(parts).toString('latin1'));
+  return mark && { board: mark[1], model: mark[2], version: mark[3] };
+}
+
+/** For a file picked by hand: its mark, or null. */
+const inspectFirmware = async (file) => firmwareMark(await fs.promises.readFile(file));
+
+/** Throws when a downloaded file is not what the list says: firmware for the other board or model. */
+function checkMark(entry, data) {
+  const mark = firmwareMark(data);
+  const lite = /-lite$/.test(entry.board);
+  if (!mark && !lite) return;      // older firmware for the standard Odak has none
+  if (mark && mark.board === entry.board.replace('-lite', '') && mark.model === (lite ? 'LITE' : 'STANDARD') && mark.version === entry.version) return;
+  throw new Error('The downloaded firmware is not for this Odak, so it was not installed.');
+}
 
 /**
  * Download the firmware for `entry` into `dir` (reusing a verified earlier download) and return
@@ -104,8 +132,9 @@ async function downloadFirmware(entry, dir, progress) {
   if (data.length === 0 || data.length % 512 !== 0 || data.readUInt32LE(0) !== 0x0a324655) {
     throw new Error('The downloaded file is not a UF2 firmware image.');
   }
+  checkMark(entry, data);
   fs.writeFileSync(file, data);
   return file;
 }
 
-module.exports = { getManifest, downloadFirmware, manifestUrl, fetchWithTimeout };
+module.exports = { getManifest, downloadFirmware, inspectFirmware, manifestUrl, fetchWithTimeout };

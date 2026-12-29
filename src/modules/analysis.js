@@ -14,6 +14,7 @@ import {
   percent, careCounts, actionInfo, hhmm, escapeHtml,
 } from './insights.js';
 import { valueOf, num, localTime, axisTick } from './today.js';
+import { isLite, measures } from './models.js';
 
 const LEVEL_NAMES = [t('Low'), t('Medium'), t('High')];
 const LEVEL_TONES = ['good', 'mid', 'high'];
@@ -68,6 +69,7 @@ export class AnalysisView {
     this.custom = null;     // [first day, last day] for 'custom'
     this.quick = 'day';     // 'day' | 'wake' | 'focus' | 'rest' | 'sleep'
     this.metric = 'iaq';
+    this.model = null;      // 'STANDARD' | 'LITE': which measurements there are
     this.chart = null;
     try {
       const saved = localStorage.getItem(RANGE_KEY);
@@ -117,6 +119,17 @@ export class AnalysisView {
       event.preventDefault();
       event.target.click();
     }
+  }
+
+  /** The model of the shown device: what it doesn't measure is not offered. */
+  setModel(model) {
+    this.model = model;
+    for (const button of this.el.metric.querySelectorAll('[data-metric]')) button.classList.toggle('d-none', !measures(model, button.dataset.metric));
+  }
+
+  /** The chosen measurement, or IAQ on an Odak that doesn't have it. */
+  get shownMetric() {
+    return measures(this.model, this.metric) ? this.metric : 'iaq';
   }
 
   setRange(range) {
@@ -212,7 +225,7 @@ export class AnalysisView {
       }
     };
     mark(el.quick, 'data-quick', this.quick);
-    mark(el.metric, 'data-metric', this.metric);
+    mark(el.metric, 'data-metric', this.shownMetric);
     mark(el.range, 'data-range', this.range);
     if (!schedule) this.quick = 'day';
     el.quickRow.classList.toggle('d-none', !schedule);
@@ -297,7 +310,10 @@ export class AnalysisView {
         <span class="body-text">${escapeHtml(summary(index, rows, level))}</span>
         <div>${rows.map(([name, detail, l]) => `<div class="factor-row"><span>${escapeHtml(name)}</span><span>${escapeHtml(detail)}</span>${pill(l, 'cell')}</div>`).join('')}</div>
       </section>`;
-    this.el.assess.innerHTML = card(t('Allergy triggers'), t('Particles · TVOC · humidity'), allergyLevel, allergyRows, 0)
+    // Without dust and TVOC there is no telling about allergy triggers
+    const lite = isLite(this.model);
+    this.el.assess.classList.toggle('single', lite);
+    this.el.assess.innerHTML = (lite ? '' : card(t('Allergy triggers'), t('Particles · TVOC · humidity'), allergyLevel, allergyRows, 0))
       + card(t('Fatigue triggers'), t('CO₂ · temperature · humidity · sleep'), fatigueLevel, fatigueRows, 2);
   }
 
@@ -320,7 +336,7 @@ export class AnalysisView {
       return `<div class="part pickable${list.length ? '' : ' empty'}${picked ? ' picked' : ''}" style="background:${PHASES[p].tint}" data-part="${key}"
           role="button" tabindex="0" aria-pressed="${picked}" title="${escapeHtml(picked ? t('Show the whole day') : t('Show only this part of the day'))}">
         <span class="part-title">${escapeHtml(title)}</span>
-        <span>${escapeHtml(t('Allergy'))}: <strong>${escapeHtml(level(allergy))}</strong></span>
+        ${isLite(this.model) ? '' : `<span>${escapeHtml(t('Allergy'))}: <strong>${escapeHtml(level(allergy))}</strong></span>`}
         <span>${escapeHtml(t('Fatigue'))}: <strong>${escapeHtml(level(fatigue))}</strong></span>
       </div>`;
     }).join('');
@@ -328,7 +344,7 @@ export class AnalysisView {
 
   renderChart(samples, care, schedule, from, to) {
     const el = this.el;
-    const m = METRICS[this.metric];
+    const m = METRICS[this.shownMetric];
     const { single } = this.view;
     const want = QUICK_PHASE[this.quick];
     const PART_TEXT = { wake: t('during wake time'), focus: t('during focus time'), rest: t('during rest'), sleep: t('during sleep') };
@@ -358,7 +374,7 @@ export class AnalysisView {
       if (single) {
         const lo = Math.min(...picked.map((b) => b.from));
         const hi = Math.max(...picked.map((b) => b.to));
-        return this.drawChart({ m, single: true, points: samples.filter((s) => inPart(s.t)).map((s) => ({ x: s.t, y: valueOf(s, this.metric) })).filter((p) => p.y !== null),
+        return this.drawChart({ m, single: true, points: samples.filter((s) => inPart(s.t)).map((s) => ({ x: s.t, y: valueOf(s, this.shownMetric) })).filter((p) => p.y !== null),
           from: lo, to: hi, bands: picked, care: care.filter((e) => inPart(e.t)), bucket: 0, perDay: false });
       }
       // A day's value is the average of its part (a night's sleep counts toward the morning it ends on)
@@ -374,7 +390,7 @@ export class AnalysisView {
         let sum = 0; let n = 0; let max = null;
         for (const s of samples) {
           if (!list.some((b) => s.t >= b.from && s.t < b.to)) continue;
-          const v = valueOf(s, this.metric);
+          const v = valueOf(s, this.shownMetric);
           if (v === null) continue;
           sum += v; n++; if (max === null || v > max) max = v;
         }
@@ -393,7 +409,7 @@ export class AnalysisView {
     let key = null; let sum = 0; let n = 0;
     const flush = () => { if (n) points.push({ x: key + bucket / 2, y: sum / n }); };
     for (const s of samples) {
-      const v = valueOf(s, this.metric);
+      const v = valueOf(s, this.shownMetric);
       if (v === null) continue;
       if (!bucket) { points.push({ x: s.t, y: v }); continue; }
       const k = Math.floor(s.t / bucket) * bucket;
@@ -434,7 +450,7 @@ export class AnalysisView {
               : { tooltipFormat: 'd MMM HH:mm', displayFormats: { hour: 'd MMM HH:mm', day: 'd MMM' }, unit: perDay || span > 2 * 86400e3 ? 'day' : undefined },
             grid: { display: false }, ticks: { maxTicksLimit: single ? 7 : 10, color: '#5F5E58', callback: localTime(!single).tick },
           },
-          y: { grid: { color: '#F0EEE8' }, ticks: { color: '#5F5E58', maxTicksLimit: 5, callback: axisTick }, suggestedMin: this.metric === 'co2' ? 400 : undefined, suggestedMax: m.limits ? m.limits[m.limits.length - 1][0] * 1.05 : undefined },
+          y: { grid: { color: '#F0EEE8' }, ticks: { color: '#5F5E58', maxTicksLimit: 5, callback: axisTick }, suggestedMin: this.shownMetric === 'co2' ? 400 : undefined, suggestedMax: m.limits ? m.limits[m.limits.length - 1][0] * 1.05 : undefined },
         },
       },
       plugins: [dayPlugin],

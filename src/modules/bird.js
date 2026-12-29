@@ -11,6 +11,7 @@
  */
 
 import { t } from '../i18n.js';
+import { isLite } from './models.js';
 
 const ADULT_DAYS = 14;      // growth days to adulthood
 const THANKS_S = 3600;      // it says thanks this long after an Air Coach action
@@ -206,6 +207,13 @@ export class BirdView {
   constructor(root) {
     this.root = root;
     this.bird = null;
+    this.model = null;
+  }
+
+  /** The bird of an Odak Lite has a mood but no health: that comes from dust and TVOC. */
+  setModel(model) {
+    this.model = model;
+    this.render();
   }
 
   /** Show a bird; null hides the card (older firmware, or not read yet). */
@@ -229,6 +237,9 @@ export class BirdView {
     root.querySelector('#bird-hearts').classList.toggle('d-none', !alive);
     for (const [id, label, count] of [['bird-mood', t('Mood'), bird.mood], ['bird-health', t('Health'), bird.health]]) {
       const el = root.querySelector(`#${id}`);
+      const hidden = id === 'bird-health' && isLite(this.model);
+      el.classList.toggle('d-none', hidden);
+      el.previousElementSibling.classList.toggle('d-none', hidden);   // its name
       el.setAttribute('aria-label', t('{label}: {count} of 4', { label, count }));
       el.innerHTML = [0, 1, 2, 3].map((i) => `<span class="heart${i < count ? ' on' : ''}">${HEART}</span>`).join('');
     }

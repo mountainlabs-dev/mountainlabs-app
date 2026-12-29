@@ -51,6 +51,7 @@ contextBridge.exposeInMainWorld('api', {
   // Devices, told apart by their USB serial number
   deviceSeen: (id) => ipcRenderer.invoke('device-seen', id),
   renameDevice: (id, name) => ipcRenderer.invoke('device-rename', id, name),
+  setDeviceModel: (id, model) => ipcRenderer.invoke('device-model', id, model),   // 'STANDARD' | 'LITE'
   removeDevice: (id, label, count) => ipcRenderer.invoke('device-remove', id, label, count),
   openHistoryFile: () => ipcRenderer.invoke('open-history-file'),
   saveBackup: (backup) => ipcRenderer.invoke('save-backup', backup),
@@ -64,6 +65,7 @@ contextBridge.exposeInMainWorld('api', {
   
   // Firmware update
   selectFirmwareFile: () => ipcRenderer.invoke('select-firmware-file'),
+  inspectFirmwareFile: (file) => ipcRenderer.invoke('inspect-firmware-file', file),   // { mark: { board, model, version } | null }
   updateFirmware: (options) => ipcRenderer.invoke('update-firmware', options),
   getFirmwareManifest: () => ipcRenderer.invoke('firmware-manifest'),
   downloadFirmware: (board) => ipcRenderer.invoke('firmware-download', board),

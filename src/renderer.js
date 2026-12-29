@@ -7,6 +7,7 @@ import { AnalysisView } from './modules/analysis.js';
 import { LimitsView, openLimits } from './modules/limits.js';
 import { AirAlerts } from './modules/alerts.js';
 import { BirdView, parsePet, isPetLine, endsPet } from './modules/bird.js';
+import { STANDARD, LITE, isLite, modelName, onlyMeasured, hasDust, modelIn, modelOfReading, modelOfSamples, firmwareChannel, channelModel } from './modules/models.js';
 import {
   FILE_SCHEMA as CALIBRATION_SCHEMA, parseCalibrationLine, parseCalibrationFile, isComplete, isSetReply, differences,
   calibrationState, commandsFor, erasesCalibration, sameDevice,
@@ -99,8 +100,11 @@ document.addEventListener('DOMContentLoaded', () => {
   const fw = {
     version: null,        // installed version read from the device, e.g. '2.9'
     board: null,          // 'v1' / 'v2' from that version
+    model: null,          // 'STANDARD' / 'LITE' from the device; null: it did not say
+    modelAsked: false,    // asked again after its first measurement (see checkModelAgain)
+    logRead: false,       // its measurements have been read: they can tell the model (see settleModel)
     readState: 'none',    // 'none' (not connected) | 'checking' | 'ok' | 'unknown' | 'no-reply'
-    boards: null,         // the firmware list: { v1: {...}, v2: {...} }
+    boards: null,         // the firmware list: { v1: {...}, v2: {...}, 'v2-lite': {...} }
     listError: null,
     loading: false,
     busy: false,
@@ -395,8 +399,14 @@ document.addEventListener('DOMContentLoaded', () => {
   function deviceLabel(id, name) {
     if (name) return name;
     if (id === '') return t('Earlier data');
-    if (!id || id === 'odak') return 'Odak';
-    return `Odak ${String(id).slice(-4).toUpperCase()}`;
+    const product = modelName(modelOf(id));
+    if (!id || id === 'odak') return product;
+    return `${product} ${String(id).slice(-4).toUpperCase()}`;
+  }
+  
+  /** The model of a device: as it just said, or as the archive remembers it. */
+  function modelOf(id) {
+    return (connectedDevice?.id === id && connectedDevice?.model) || deviceById(id)?.model || null;
   }
   
   function deviceById(id) {
@@ -1004,7 +1014,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!(await readDeviceSettings(seq))) {
       if (seq === connectionSeq) {
         infoFirmware.textContent = t('no reply');
-        setDeviceFirmware(null);
+        setDeviceFirmware(null, null, modelOf(connectedDevice?.id));
         checkFirmwareAfterConnect(seq);
       }
       return;
@@ -1012,22 +1022,120 @@ document.addEventListener('DOMContentLoaded', () => {
     const version = await request('$PRINT_VERSION', (l) => /^v\d+\.\d+/.test(l) || l.includes('Unknown command: PRINT_VERSION'), 5000);
     if (seq !== connectionSeq) return;
     infoFirmware.textContent = version === null ? t('no reply') : version.startsWith('v') ? version : t('older firmware (no version command)');
-    setDeviceFirmware(version);
+    // The model comes before the firmware page: until it is known, no firmware fits
+    const model = await readModel(seq, version);
+    if (seq !== connectionSeq) return;
+    setDeviceFirmware(version, null, model);
+    await rememberModel(model);
+    if (seq !== connectionSeq) return;
     // Before anything else can start another update
     const calibrationCopy = await runCalibration(() => checkCalibration(seq)).catch(() => null);
     if (seq !== connectionSeq) return;
+    settleModel();
     checkFirmwareAfterConnect(seq);
     
     if (autoTimeToggle.checked) await setDeviceTime({ seq, alreadyReady: true });
     else await refreshDeviceTime(seq);
     if (seq === connectionSeq) await readDeviceSchedule({ seq, alreadyReady: true });
-    if (seq === connectionSeq) await readDeviceSpecs(seq);
     if (seq === connectionSeq) await readBird(seq, { connecting: true });
     // Bring the archive up to date, then keep it so while connected
     await deviceIdentified;
     if (seq === connectionSeq) await syncNow({ quiet: true });
+    if (seq === connectionSeq) {
+      fw.logRead = true;
+      if (settleModel()) checkFirmwareAfterConnect(seq);
+      else renderFirmware();
+    }
     if (seq === connectionSeq) await offerCalibrationCopy(seq, calibrationCopy).catch(() => {});
     if (seq === connectionSeq) await askEnclosureOnce(seq);
+  }
+  
+  // ─── Model: Odak or Odak Lite ───────────────────────────────────────────────
+  // $GET_SPECS says it from 2.9.33 on ("…,model=LITE"), 2.9.32 only $GET_MODEL. Firmware before that
+  // does not know the Odak Lite: on one it writes 0 for dust, so only dust it has measured shows that it
+  // is a standard Odak (settleModel). The first Odak Lites (2.8) don't answer any of these; their live
+  // readings and their calibration have no dust. The answer picks the firmware, so without one none is
+  // offered.
+  const LITE_BOARD = 'v2';                // the Odak Lite is built on this board only
+  const MODEL_COMMAND_SINCE = '2.9.32';
+  const FINDS_MODEL_SINCE = '2.9.33';     // the standard firmware finds out by itself and runs on both
+  let readingModel = null;                // what a live reading of the connected device said about it
+  
+  /** 'STANDARD', 'LITE', or null when the device did not say. Also reads the enclosure. */
+  async function readModel(seq, version) {
+    const remembered = modelOf(connectedDevice?.id);
+    let specs = await readDeviceSpecs(seq);
+    if (seq !== connectionSeq) return null;
+    if (!/^v\d/.test(version || '')) return readingModel ?? (isLite(remembered) ? remembered : null);
+    if (version.startsWith('v1.')) return STANDARD;
+    if (specs === null) specs = await readDeviceSpecs(seq);     // it may have been measuring
+    if (seq !== connectionSeq || modelIn(specs)) return modelIn(specs);
+    if (compareVersions(version.slice(1), MODEL_COMMAND_SINCE) < 0) return remembered;   // or see settleModel
+    const reply = await request('$GET_MODEL', (l) => l.startsWith('MODEL,') || l.includes('Unknown command: GET_MODEL'), 5000);
+    return modelIn(reply) ?? remembered;
+  }
+  
+  /**
+   * Has the connected device measured dust: in the archive, or in this live reading? Firmware before
+   * 2.9.32 adds the dust offset of the calibration also when there is no sensor, so with an offset
+   * above 0, or an unread calibration, dust proves nothing.
+   */
+  function dustSeen(reading = null) {
+    const values = lastCalibration?.seq === connectionSeq ? lastCalibration.values : null;
+    if (!values || ['pm1', 'pm25', 'pm10'].some((k) => !(values[k]?.offset <= 0))) return false;
+    return !!deviceById(connectedDevice?.id)?.dust || (!!reading && hasDust(reading));
+  }
+  
+  /** Connected, but its firmware is too old to say the model and nothing else has told it yet. */
+  const modelUntold = () => fw.readState === 'ok' && fw.board === LITE_BOARD && !fw.model && compareVersions(fw.version, MODEL_COMMAND_SINCE) < 0;
+  
+  /**
+   * After reading the calibration and the measurements, and with every live one: dust settles that
+   * firmware too old to say the model runs on a standard Odak. Without any, the user is asked: it may
+   * be an Odak Lite. Returns whether this settled it.
+   */
+  function settleModel(reading = null) {
+    if (!modelUntold() || !dustSeen(reading)) return false;
+    fw.model = STANDARD;
+    rememberModel(STANDARD);
+    return true;
+  }
+  
+  /** Keep the model with the device in the archive, and show its pages for that model. */
+  async function rememberModel(model) {
+    const device = connectedDevice;
+    if (!model || !device || device.model === model) return;
+    device.model = model;
+    const known = deviceById(device.id);
+    if (known) known.model = model;
+    if (device.id === viewedDevice && !importedFile) showSamples(deviceSamples, deviceCare, model);
+    renderShell();
+    await window.api.setDeviceModel(device.id, model);
+  }
+  
+  /** What a live reading or the calibration tells: the first Odak Lites can't say what they are. */
+  function learnModel(model) {
+    readingModel = model ?? readingModel;
+    if (!readingModel || fw.model || !['unknown', 'no-reply'].includes(fw.readState)) return;
+    fw.model = readingModel;
+    rememberModel(fw.model);
+    renderFirmware();
+  }
+  
+  /**
+   * An Odak without a stored model finds out at its first measurement and says STANDARD until then.
+   * No dust in a reading: ask it once more.
+   */
+  async function checkModelAgain(seq, reading) {
+    if (fw.modelAsked || fw.model !== STANDARD || fw.board !== LITE_BOARD || !connectTasksDone) return;
+    if (hasDust(reading)) return;
+    if (historySync || fw.busy || firmwareUpdating || calibrationJobs || reportBusy || quietPet) return;
+    fw.modelAsked = true;
+    const model = modelIn(await readDeviceSpecs(seq));
+    if (seq !== connectionSeq || !isLite(model)) return;
+    fw.model = model;
+    await rememberModel(model);
+    renderFirmware();
   }
   
   // ─── Enclosure type ─────────────────────────────────────────────────────────
@@ -1056,11 +1164,13 @@ document.addEventListener('DOMContentLoaded', () => {
     return /^SPECS,.*\benclosure=([A-Z0-9_]+)/.exec(reply || '')?.[1] ?? null;
   }
   
+  /** Read what the device says it is; returns its answer, or null without one. */
   async function readDeviceSpecs(seq) {
     const reply = await request('$GET_SPECS', (l) => l.startsWith('SPECS,') || l.includes('Unknown command: GET_SPECS'), 5000);
-    if (seq !== connectionSeq) return;
+    if (seq !== connectionSeq) return null;
     enclosureDefault = /^SPECS,.*\bdefault=([A-Z0-9_]+)/.exec(reply || '')?.[1] ?? null;
     showEnclosure(enclosureIn(reply), reply?.includes('Unknown command') ? t('needs newer firmware') : '--');
+    return reply;
   }
   
   async function askEnclosureOnce(seq) {
@@ -1152,6 +1262,8 @@ document.addEventListener('DOMContentLoaded', () => {
   }
   
   function renderCalibrationButtons() {
+    const lite = isLite(isConnected ? fw.model : modelOf(viewedDevice));
+    for (const button of document.querySelectorAll('[data-cmd^="CAL_PM"], [data-cmd^="CAL_VOC"]')) button.classList.toggle('d-none', lite);
     for (const id of ['cal-restore', 'cal-open', 'cal-save']) byId(id).disabled = !isConnected || calibrationJobs > 0;
   }
   
@@ -1175,6 +1287,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (ready === null) return null;
     let previous = null;
     let failures = 0;
+    let dustless = 0;
     quietCalibration = true;
     try {
       for (let i = 0; i < 5 && failures < 2 && seq === connectionSeq; i++) {
@@ -1185,7 +1298,12 @@ document.addEventListener('DOMContentLoaded', () => {
           if (line) values[line.key] = { mult: line.mult, offset: line.offset };
           return !!line && isComplete(values);
         }, 5000);
-        if (last === null) { failures++; continue; }
+        if (last === null) {
+          failures++;
+          // The first Odak Lites (2.8) print every other value, but no line for dust and TVOC
+          if (values.co2 && values.temp && values.hum && values.batt && !['pm1', 'pm25', 'pm10', 'voc'].some((k) => values[k]) && ++dustless === 2) learnModel(LITE);
+          continue;
+        }
         if (last.includes('Unknown command')) return 'unsupported';
         if (previous && !differences(previous, values).length) {
           lastCalibration = { seq, values };
@@ -1960,8 +2078,8 @@ document.addEventListener('DOMContentLoaded', () => {
   // chose. A sync only asks the device for records newer than the last one stored, and nothing is
   // ever removed: the data of a device that was erased or swapped stays, and its new records join it.
   let knownPorts = [];             // the latest port list
-  let deviceList = [];             // [{ id, name, count, first, last, lastSeen, syncedAt }] from the archive
-  let connectedDevice = null;      // { id, name } of the Odak connected now
+  let deviceList = [];             // [{ id, name, model, count, first, last, lastSeen, syncedAt }] from the archive
+  let connectedDevice = null;      // { id, name, model } of the Odak connected now
   let deviceIdentified = Promise.resolve();
   let viewedDevice = null;         // the device the pages show
   let historyInfo = null;          // { count, lastSeq, syncedAt } of that device; null while empty
@@ -1973,7 +2091,7 @@ document.addEventListener('DOMContentLoaded', () => {
   let syncError = null;
   
   const limitsView = new LimitsView(byId('limits-modal'));
-  byId('an-limits').addEventListener('click', () => openLimits(analysisView.metric));
+  byId('an-limits').addEventListener('click', () => openLimits(analysisView.shownMetric));
   const todayView = new TodayView({
     metric: byId('today-metric'),
     ranges: byId('today-ranges'),
@@ -2036,9 +2154,20 @@ document.addEventListener('DOMContentLoaded', () => {
     deviceSamples = result.series ? samplesFromSeries(result.series) : [];
     deviceCare = result.care;
     importedFile = null;
-    todayView.setData(deviceSamples, deviceCare);
-    analysisView.setData(deviceSamples, deviceCare);
+    showSamples(deviceSamples, deviceCare, modelOf(viewedDevice));
     renderShell();
+  }
+  
+  /** Put measurements on the pages, for the model they come from. */
+  function showSamples(samples, care, model) {
+    const known = model ?? modelOfSamples(samples);
+    const shown = isLite(known) ? samples.map((s) => onlyMeasured(s, known)) : samples;
+    for (const view of [todayView, analysisView]) {
+      view.setModel(known);
+      view.setData(shown, care);
+    }
+    limitsView.setModel(known);
+    birdView.setModel(known);
   }
   
   function setArchiveStatus(text, kind = 'muted') {
@@ -2401,6 +2530,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const result = await window.api.exportArchive({
       device: viewedDevice,
       name: deviceById(viewedDevice)?.name || null,
+      model: modelOf(viewedDevice) ?? modelOfSamples(deviceSamples),
       firmware: fw.version && connectedDevice?.id === viewedDevice ? fw.version : null,
       board: fw.board && connectedDevice?.id === viewedDevice ? fw.board : null,
     });
@@ -2420,7 +2550,7 @@ document.addEventListener('DOMContentLoaded', () => {
       format: 'odak-backup',
       version: 1,
       exportedAt: new Date().toISOString(),
-      device: { id: viewedDevice, name: deviceById(viewedDevice)?.name || null },
+      device: { id: viewedDevice, name: deviceById(viewedDevice)?.name || null, model: modelOf(viewedDevice) ?? modelOfSamples(deviceSamples) },
       app: 'Mountain Labs',
       plan: { schedule: getSchedule() },
       columns: stored.columns,
@@ -2449,8 +2579,7 @@ document.addEventListener('DOMContentLoaded', () => {
       // A backup carries its owner's plan; use it while no device is connected
       if (data.plan && !isConnected) applyPlan(data.plan);
       importedFile = fileName;
-      todayView.setData(samples, data.care);
-      analysisView.setData(samples, data.care);
+      showSamples(samples, data.care, data.model);
       setArchiveStatus(t('Showing {file} in Analyses. Pick a device in the sidebar to go back to the archive.', { file: fileName }), 'success');
       renderShell();
       showPage('analyses');
@@ -2499,6 +2628,7 @@ document.addEventListener('DOMContentLoaded', () => {
     input.placeholder = deviceLabel(id, null);
     byId('dev-name-hint').textContent = t('Shown in the sidebar and in exports. Without a name: {name}.', { name: deviceLabel(id, null) });
     byId('dev-serial').textContent = id && id !== 'odak' ? id : '—';
+    byId('dev-model').textContent = modelOf(id) ? modelName(modelOf(id)) : '—';
     byId('dev-board').textContent = live && fw.board ? (fw.board === 'v1' ? 'v1.x' : 'v2.x') : '—';
     if (!live) infoBatteryV.textContent = '—';
     renderDeviceSettings();
@@ -2677,10 +2807,14 @@ document.addEventListener('DOMContentLoaded', () => {
       heatRise,
     };
     lastReading = { at: new Date(), line: JSON.stringify(data) };
-    alertAbout(reading);
+    learnModel(modelOfReading(data));
+    if (settleModel(reading)) checkFirmwareAfterConnect(connectionSeq);
+    checkModelAgain(connectionSeq, reading).catch(() => {});
+    const measured = onlyMeasured(reading, modelOf(connectedDevice?.id));
+    alertAbout(measured);
     if (currentPage === 'today') readBird(connectionSeq);
     if (!connectedDevice || connectedDevice.id !== viewedDevice || importedFile) return;
-    todayView.setLive(reading);
+    todayView.setLive(measured);
     if (currentPage === 'today') renderToday();
   }
   
@@ -2735,7 +2869,7 @@ document.addEventListener('DOMContentLoaded', () => {
   
   // ─── Support report ─────────────────────────────────────────────────────────
   // A text file for Mountain Labs, in English. The app never sends it: the user does.
-  const REPORT_COMMANDS = ['$PRINT_VERSION', '$GET_SPECS', '$GET_TIME', '$DATA_STATUS', '$CAL_PRINT', '$PET', '$DIAG'];
+  const REPORT_COMMANDS = ['$PRINT_VERSION', '$GET_SPECS', '$GET_MODEL', '$GET_TIME', '$DATA_STATUS', '$CAL_PRINT', '$PET', '$DIAG'];
   let reportBusy = false;
   
   async function saveSupportReport() {
@@ -2876,19 +3010,29 @@ document.addEventListener('DOMContentLoaded', () => {
   }
   
   /**
-   * The board to update: read from the device. Only when the device can't say it, the one the user
-   * picked for it. Never a board remembered from before: it may have been another Odak.
+   * The entry of the firmware list for this Odak: its board and model ('v1', 'v2', 'v2-lite'), read
+   * from the device. Only when the device can't say it, the one the user picked for it. Never a board
+   * remembered from before: it may have been another Odak. null while the model is not known: the
+   * firmware for one model must not go on the other.
    */
   function targetBoard() {
-    return fw.readState === 'checking' ? null : fw.board || chosenBoard();
+    if (fw.readState === 'checking') return null;
+    if (isLite(fw.model)) return firmwareChannel(fw.board || LITE_BOARD, fw.model);
+    if (fw.board && fw.model) return firmwareChannel(fw.board, fw.model);
+    if (fw.board) return modelUntold() && fw.logRead && chosenBoard()?.startsWith(fw.board) ? chosenBoard() : null;
+    return chosenBoard();
   }
   
   /**
    * Called with the $PRINT_VERSION reply (null = no reply), or with a state: 'checking' (being read,
    * or restarting after an update) or 'none' (not connected). Both forget the last device.
    */
-  function setDeviceFirmware(reply, state) {
+  function setDeviceFirmware(reply, state, model = null) {
+    fw.model = state ? null : model;
+    fw.modelAsked = false;
     if (state) {
+      fw.logRead = false;
+      readingModel = null;
       fw.version = null;
       fw.board = null;
       fw.readState = state;
@@ -2903,6 +3047,7 @@ document.addEventListener('DOMContentLoaded', () => {
       fw.readState = reply === null ? 'no-reply' : 'unknown';
     }
     renderDeviceSettings();   // the languages on offer depend on the version
+    renderCalibrationButtons();   // and the calibration values on the model
     renderFirmware();
   }
   
@@ -2931,7 +3076,8 @@ document.addEventListener('DOMContentLoaded', () => {
   function renderFirmware() {
     const board = targetBoard();
     const entry = board && fw.boards ? fw.boards[board] : null;
-    const boardName = (b) => (b === 'v1' || b === 'v2' ? `${b}.x` : b);
+    const lite = isLite(channelModel(board));
+    const boardName = (b) => (isLite(channelModel(b)) ? modelName(LITE) : b === 'v1' || b === 'v2' ? `${b}.x` : b);
   
     // Your Odak
     if (!isConnected && fw.readState === 'none') {
@@ -2941,7 +3087,7 @@ document.addEventListener('DOMContentLoaded', () => {
       byId('fw-board').textContent = t('Checking…');
       byId('fw-installed').textContent = t('Reading the firmware version');
     } else if (fw.readState === 'ok') {
-      byId('fw-board').textContent = boardName(fw.board);
+      byId('fw-board').textContent = boardName(board || fw.board);
       byId('fw-installed').textContent = t('Firmware v{version}', { version: fw.version });
     } else {
       byId('fw-board').textContent = board ? boardName(board) : t('Unknown board');
@@ -2957,9 +3103,14 @@ document.addEventListener('DOMContentLoaded', () => {
     notes.textContent = notesText;
   
     // Ask for the board when the device can't tell us
-    const needBoard = fw.readState === 'unknown' || fw.readState === 'no-reply' || (!isConnected && fw.readState === 'none');
+    const untold = modelUntold();
+    const needBoard = (untold && fw.logRead) || !fw.model && (fw.readState === 'unknown' || fw.readState === 'no-reply' || (!isConnected && fw.readState === 'none'));
     byId('fw-unknown').classList.toggle('d-none', !needBoard);
-    byId('fw-unknown-why').textContent = fw.readState === 'unknown'
+    byId('fw-unknown-steps').classList.toggle('d-none', untold);   // its version is known: no need to look it up
+    byId('fw-board-select').querySelector('[value="v1"]').hidden = untold;
+    byId('fw-unknown-why').textContent = untold
+      ? t('This firmware does not say whether it is an Odak or an Odak Lite, and its dust values do not show it yet.')
+      : fw.readState === 'unknown'
       ? t('This Odak runs firmware that is too old to report its version.')
       : fw.readState === 'no-reply'
         ? t('Odak did not answer when asked for its version.')
@@ -2987,6 +3138,20 @@ document.addEventListener('DOMContentLoaded', () => {
       note.textContent = '';
       return null;
     }
+    if (!board && untold && !fw.logRead) {
+      setFirmwareState('bi-hourglass', t('Checking…'), '');
+      install.disabled = true;
+      byId('fw-install-text').textContent = t('Install update');
+      note.textContent = '';
+      return null;
+    }
+    if (!board && fw.readState === 'ok' && !untold) {
+      setFirmwareState('bi-question-circle', t('Odak did not say which model it is. Unplug it and plug it in again.'), 'warn');
+      install.disabled = true;
+      byId('fw-install-text').textContent = t('Install update');
+      note.textContent = '';
+      return null;
+    }
     if (!board) {
       setFirmwareState('bi-question-circle', isConnected && fw.readState !== 'checking' ? t('Choose your board below') : t('Waiting for the device'), '');
       install.disabled = true;
@@ -2995,7 +3160,7 @@ document.addEventListener('DOMContentLoaded', () => {
       return null;
     }
     if (!entry) {
-      setFirmwareState('bi-dash-circle', t('No firmware published for board {board} yet', { board: boardName(board) }), '');
+      setFirmwareState('bi-dash-circle', lite ? t('No firmware published for the Odak Lite yet') : t('No firmware published for board {board} yet', { board: boardName(board) }), '');
       install.disabled = true;
       note.textContent = '';
       return null;
@@ -3009,6 +3174,15 @@ document.addEventListener('DOMContentLoaded', () => {
         byId('fw-install-text').textContent = t('Install v{version}', { version: entry.version });
         note.textContent = '';
         offer = entry;
+      } else if (diff < 0) {
+        // Newer than the published one (a test version, or a new model shipped with it): the
+        // published one may not know this Odak, for example an Odak Lite before 2.9.33
+        setFirmwareState('bi-check-circle-fill', t('Your Odak has a newer version (v{version})', { version: fw.version }), 'ok');
+        install.disabled = true;
+        install.className = 'btn-ml';
+        byId('fw-install-text').textContent = t('Install update');
+        note.textContent = '';
+        return null;
       } else {
         setFirmwareState('bi-check-circle-fill', t('Up to date (v{version})', { version: fw.version }), 'ok');
         install.className = 'btn-ml';
@@ -3016,7 +3190,7 @@ document.addEventListener('DOMContentLoaded', () => {
         note.textContent = t('Only needed if Odak misbehaves.');
       }
     } else {
-      setFirmwareState('bi-info-circle', t('Ready to install v{version} for board {board}', { version: entry.version, board: boardName(board) }), 'update');
+      setFirmwareState('bi-info-circle', lite ? t('Ready to install v{version} on your Odak Lite', { version: entry.version }) : t('Ready to install v{version} for board {board}', { version: entry.version, board: boardName(board) }), 'update');
       byId('fw-install-text').textContent = t('Install v{version}', { version: entry.version });
       note.textContent = isConnected ? '' : t('Connect Odak first so the app can restart it into update mode. Only if it no longer connects: hold BOOTSEL while plugging it in.');
     }
@@ -3029,17 +3203,41 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!fw.boards) await loadFirmwareList();
     if (seq !== connectionSeq || fw.busy) return;
     const offer = renderFirmware();
-    const key = offer ? `${fw.board}-${offer.version}` : null;
+    const key = offer ? `${targetBoard()}-${offer.version}` : null;
     if (!offer || fw.offered.has(key)) return;
     fw.offered.add(key);
     await deviceIdentified;   // not on top of the question about the device's name
     await nameDialogs;        // or about its enclosure
     if (seq !== connectionSeq) { fw.offered.delete(key); return; }
-    byId('fw-modal-text').textContent = t(fw.board === 'v1'
+    byId('fw-modal-text').textContent = t(isLite(fw.model)
+      ? 'Odak Lite firmware v{version} is available. You have v{installed}. Update now?'
+      : fw.board === 'v1'
       ? 'Odak firmware v{version} is available for your original (v1) board. You have v{installed}. Update now?'
       : 'Odak firmware v{version} is available for your v2 board. You have v{installed}. Update now?', { version: offer.version, installed: fw.version });
     byId('fw-modal-notes').textContent = releaseNotes(offer);
     bootstrap.Modal.getOrCreateInstance(byId('fw-modal')).show();
+  }
+  
+  /**
+   * Firmware that does not know the Odak Lite, for an Odak whose model nothing has told: only a yes to
+   * "does its dust value change?" installs it. Resolves to true when it may be installed.
+   */
+  function notForLite(version) {
+    const known = version && compareVersions(version, FINDS_MODEL_SINCE) >= 0;
+    if (known || fw.model || fw.board === 'v1' || (isConnected && dustSeen())) return Promise.resolve(true);
+    return new Promise((resolve) => {
+      const el = byId('dust-modal');
+      let answer = false;
+      byId('dust-yes').onclick = () => { answer = true; };
+      el.addEventListener('hidden.bs.modal', () => {
+        const info = document.createElement('div');
+        info.className = 'alert alert-info';
+        info.textContent = t('Nothing was installed. If the dust value never changes, choose Odak Lite in the list.');
+        updateStatus.replaceChildren(...(answer ? [] : [info]));
+        resolve(answer);
+      }, { once: true });
+      bootstrap.Modal.getOrCreateInstance(el).show();
+    });
   }
   
   /** Download the latest firmware for the board and flash it. */
@@ -3047,6 +3245,9 @@ document.addEventListener('DOMContentLoaded', () => {
     const board = targetBoard();
     const entry = board && fw.boards ? fw.boards[board] : null;
     if (!entry || fw.busy) return;
+    if (fw.version && compareVersions(entry.version, fw.version) < 0) return;   // never an older one
+    if (board === LITE_BOARD && !(await notForLite(entry.version))) return;
+    if (fw.busy) return;
     fw.busy = true;
     renderFirmware();
     // Copy what Odak has not handed over yet before the flash restarts it
@@ -3096,8 +3297,34 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
   
+  /**
+   * Is this file for the connected Odak? Firmware from 2.9.34 on carries a mark with its board and
+   * model. A file without one is older: it does not run on an Odak Lite, and only the user can tell
+   * which board it is for.
+   */
+  async function fileFits(path) {
+    const file = await window.api.inspectFirmwareFile(path);
+    if (!file.success) {
+      displayError({ message: t('File selection error'), details: file.error });
+      return false;
+    }
+    const { mark } = file;
+    const board = fw.board || (isLite(fw.model) ? LITE_BOARD : null);
+    const wrong = mark
+      ? (!!board && mark.board !== board) || (!!fw.model && mark.model !== fw.model)
+      : isLite(fw.model);
+    if (!wrong) return mark ? true : notForLite(null);
+    const name = (b, model) => (isLite(model) ? modelName(LITE) : `Odak ${b}.x`);
+    const why = mark
+      ? t('The file is for {file}; {device} is connected.', { file: `${name(mark.board, mark.model)} (v${mark.version})`, device: name(board, fw.model) })
+      : t('The file does not say that it is for the Odak Lite.');
+    displayError({ message: `${t('This file is not for the connected Odak, so it was not installed.')} ${why}` });
+    return false;
+  }
+  
   async function updateFirmware() {
     if (!selectedFirmwarePath || fw.busy) return;
+    if (!(await fileFits(selectedFirmwarePath)) || fw.busy) return;
     fw.busy = true;
     renderFirmware();
     await flashFirmware(selectedFirmwarePath, t('the selected file'));

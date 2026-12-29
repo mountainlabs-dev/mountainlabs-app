@@ -4,8 +4,8 @@
 // in it is ever dropped: a device that was erased starts counting `seq` again, and its records simply
 // join the older ones. That is why a record is identified by (device, time_utc, seq).
 //
-//   devices        every Odak seen: its id (USB serial number), the name the user gave it, and the
-//                  newest record already stored (last_seq)
+//   devices        every Odak seen: its id (USB serial number), the name the user gave it, its model
+//                  (STANDARD or LITE, null until it was read) and the newest record already stored (last_seq)
 //   measurements   one row per device record; a column per CSV column. Firmware can add columns,
 //                  which are added to the table the first time they arrive.
 //   care           the Air Coach log, one row per card; a card's answer and outcome can still
@@ -137,7 +137,8 @@ function open(dir) {
       first_seen INTEGER,
       last_seen INTEGER,
       last_seq INTEGER NOT NULL DEFAULT -1,
-      synced_at INTEGER NOT NULL DEFAULT 0
+      synced_at INTEGER NOT NULL DEFAULT 0,
+      model TEXT
     ) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS measurements (
       device TEXT NOT NULL,
@@ -170,6 +171,8 @@ function open(dir) {
       to_check INTEGER NOT NULL DEFAULT 0
     );
   `);
+  // Archives from before the Odak Lite have no model
+  if (!db.prepare('PRAGMA table_info(devices)').all().some((c) => c.name === 'model')) db.exec('ALTER TABLE devices ADD COLUMN model TEXT');
   dbDir = dir;
   importOldCache(dir);
   importDeviceNames();
@@ -187,8 +190,8 @@ const directory = () => dbDir;
 // ─── devices.json: the names, next to the database, so they move with the archive ───
 function writeDeviceNames() {
   if (!dbDir) return;
-  const devices = db.prepare("SELECT id, name, first_seen, last_seen FROM devices WHERE id <> '' ORDER BY first_seen").all()
-    .map((d) => ({ id: d.id, name: d.name || null, first_seen: d.first_seen ? new Date(d.first_seen).toISOString() : null, last_seen: d.last_seen ? new Date(d.last_seen).toISOString() : null }));
+  const devices = db.prepare("SELECT id, name, model, first_seen, last_seen FROM devices WHERE id <> '' ORDER BY first_seen").all()
+    .map((d) => ({ id: d.id, name: d.name || null, model: d.model || null, first_seen: d.first_seen ? new Date(d.first_seen).toISOString() : null, last_seen: d.last_seen ? new Date(d.last_seen).toISOString() : null }));
   const file = path.join(dbDir, DEVICES_FILE);
   fs.writeFileSync(`${file}.tmp`, `${JSON.stringify({ schema: 'odak.devices/1', devices }, null, 2)}\n`);
   fs.renameSync(`${file}.tmp`, file);
@@ -214,18 +217,21 @@ function importDeviceNames() {
 
 const CLOCK_SET_AFTER = 1577836800;   // 1 Jan 2020 (s): earlier times are an unset clock
 
-/** Every device with a name or data, most recently seen first: [{ id, name, count }]. */
+/** Every device with a name or data, most recently seen first: [{ id, name, model, count, dust }]; dust: its values vary. */
 function listDevices() {
   const latest = latestShownTime();
   // First/last only from records with a set clock: until Odak knows the time it counts from 1 Jan 2000
-  const valid = tableColumns().includes('time_valid') ? 'AND (time_valid = 1 OR time_valid IS NULL)' : '';
+  const columns = tableColumns();
+  const valid = columns.includes('time_valid') ? 'AND (time_valid = 1 OR time_valid IS NULL)' : '';
+  // Without a dust sensor the value is 0 plus the calibration offset, so two values prove nothing
+  const dust = columns.includes('pm25') ? 'COUNT(DISTINCT pm25) >= 3' : '0';
   const ok = `time_utc >= ${CLOCK_SET_AFTER} ${valid}`;
-  const stats = new Map(db.prepare(`SELECT device, COUNT(*) AS n, MIN(CASE WHEN ${ok} THEN time_utc END) AS first, MAX(CASE WHEN time_utc <= ? AND ${ok} THEN time_utc END) AS last FROM measurements GROUP BY device`).all(latest)
+  const stats = new Map(db.prepare(`SELECT device, COUNT(*) AS n, MIN(CASE WHEN ${ok} THEN time_utc END) AS first, MAX(CASE WHEN time_utc <= ? AND ${ok} THEN time_utc END) AS last, ${dust} AS dust FROM measurements GROUP BY device`).all(latest)
     .map((r) => [r.device, r]));
-  return db.prepare('SELECT id, name, last_seen, synced_at FROM devices ORDER BY last_seen DESC').all()
+  return db.prepare('SELECT id, name, model, last_seen, synced_at FROM devices ORDER BY last_seen DESC').all()
     .map((d) => {
       const s = stats.get(d.id);
-      return { id: d.id, name: d.name, count: s?.n || 0, first: s?.first ?? null, last: s?.last ?? null, lastSeen: d.last_seen || 0, syncedAt: d.synced_at || 0 };
+      return { id: d.id, name: d.name, model: d.model, count: s?.n || 0, first: s?.first ?? null, last: s?.last ?? null, dust: !!s?.dust, lastSeen: d.last_seen || 0, syncedAt: d.synced_at || 0 };
     })
     .filter((d) => d.id !== '' || d.count);
 }
@@ -237,6 +243,15 @@ function deviceSeen(id) {
   db.prepare('UPDATE devices SET last_seen = ? WHERE id = ?').run(Date.now(), id);
   writeDeviceNames();
   return { id, name: deviceRow(id).name, isNew };
+}
+
+/** What the device says it is: 'STANDARD' or 'LITE'. Kept, because its pages also open without it. */
+function setDeviceModel(id, model) {
+  if (typeof id !== 'string' || !id) throw new Error('No device');
+  if (model !== 'STANDARD' && model !== 'LITE') throw new Error(`Unknown model: ${model}`);
+  ensureDevice(id);
+  db.prepare('UPDATE devices SET model = ? WHERE id = ?').run(model, id);
+  writeDeviceNames();
 }
 
 /** An empty name clears it; the app then shows "Odak" and the end of the serial number. */
@@ -449,6 +464,6 @@ function stats() {
 }
 
 module.exports = {
-  DB_FILE, DEVICES_FILE, open, close, isOpen, directory, listDevices, deviceSeen, renameDevice, removeDevice, info, series, careLog,
+  DB_FILE, DEVICES_FILE, open, close, isOpen, directory, listDevices, deviceSeen, setDeviceModel, renameDevice, removeDevice, info, series, careLog,
   shownCareLog, allRows, syncStart, addSync, verify, stats, digestOf, calibrations, saveCalibration, calibrationChecked,
 };

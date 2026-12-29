@@ -100,6 +100,7 @@ const TR = {
   'The downloaded firmware did not match its checksum, so it was not installed. Try again later.':
     'İndirilen yazılımın sağlama toplamı tutmadı, bu yüzden yüklenmedi. Daha sonra yeniden deneyin.',
   'The downloaded file is not a UF2 firmware image.': 'İndirilen dosya bir UF2 yazılım dosyası değil.',
+  'The downloaded firmware is not for this Odak, so it was not installed.': 'İndirilen yazılım bu Odak için değil, bu yüzden yüklenmedi.',
   'macOS Full Disk Access is required.\n\nTo grant access:\n1. Open System Settings > Privacy & Security > Full Disk Access.\n2. Add and enable this app (or your Terminal if running from CLI).\n3. Restart the app and try again.':
     'macOS Tam Disk Erişimi gerekli.\n\nErişim vermek için:\n1. Sistem Ayarları > Gizlilik ve Güvenlik > Tam Disk Erişimi\'ni açın.\n2. Bu uygulamayı ekleyip etkinleştirin (komut satırından çalıştırıyorsanız Terminal\'i).\n3. Uygulamayı yeniden başlatıp tekrar deneyin.',
   'Copying the firmware file timed out. Please check the Odak connection and try again.':
@@ -203,6 +204,7 @@ const DE = {
   'The downloaded firmware did not match its checksum, so it was not installed. Try again later.':
     'Die geladene Firmware passte nicht zu ihrer Prüfsumme und wurde nicht installiert. Versuchen Sie es später erneut.',
   'The downloaded file is not a UF2 firmware image.': 'Die geladene Datei ist keine UF2-Firmware.',
+  'The downloaded firmware is not for this Odak, so it was not installed.': 'Die geladene Firmware ist nicht für diesen Odak und wurde deshalb nicht installiert.',
   'macOS Full Disk Access is required.\n\nTo grant access:\n1. Open System Settings > Privacy & Security > Full Disk Access.\n2. Add and enable this app (or your Terminal if running from CLI).\n3. Restart the app and try again.':
     'macOS benötigt den Festplattenvollzugriff.\n\nSo erteilen Sie ihn:\n1. Systemeinstellungen > Datenschutz & Sicherheit > Festplattenvollzugriff öffnen.\n2. Diese App hinzufügen und aktivieren (oder das Terminal, wenn Sie sie von dort starten).\n3. Die App neu starten und es erneut versuchen.',
   'Copying the firmware file timed out. Please check the Odak connection and try again.':
@@ -306,6 +308,7 @@ const JA = {
   'The downloaded firmware did not match its checksum, so it was not installed. Try again later.':
     'ダウンロードしたファームウェアがチェックサムと一致しないため、インストールしませんでした。後でもう一度お試しください。',
   'The downloaded file is not a UF2 firmware image.': 'ダウンロードしたファイルはUF2ファームウェアではありません。',
+  'The downloaded firmware is not for this Odak, so it was not installed.': 'ダウンロードしたファームウェアはこのOdak用ではないため、インストールしませんでした。',
   'macOS Full Disk Access is required.\n\nTo grant access:\n1. Open System Settings > Privacy & Security > Full Disk Access.\n2. Add and enable this app (or your Terminal if running from CLI).\n3. Restart the app and try again.':
     'macOSのフルディスクアクセスが必要です。\n\nアクセスを許可するには:\n1. システム設定 > プライバシーとセキュリティ > フルディスクアクセスを開きます。\n2. このアプリ(コマンドラインから起動している場合はターミナル)を追加して有効にします。\n3. アプリを再起動して、もう一度お試しください。',
   'Copying the firmware file timed out. Please check the Odak connection and try again.':

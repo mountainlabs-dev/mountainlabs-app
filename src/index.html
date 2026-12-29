@@ -411,6 +411,7 @@
             <span class="muted small-text" id="dev-name-hint"></span>
           </div>
           <dl class="kv compact">
+            <dt>Model</dt><dd id="dev-model">—</dd>
             <dt>Serial no.</dt><dd class="mono" id="dev-serial">—</dd>
             <dt>Board</dt><dd id="dev-board">—</dd>
             <dt>Battery</dt><dd id="info-battery-v">—</dd>
@@ -436,7 +437,7 @@
             <div id="fw-unknown" class="fw-unknown d-none">
               <h6 class="fw-semibold mb-2">Which Odak do you have?</h6>
               <p class="small mb-2" id="fw-unknown-why">The app could not read the firmware version from your Odak.</p>
-              <ol class="small mb-3">
+              <ol class="small mb-3" id="fw-unknown-steps">
                 <li data-i18n-html>Press and hold the <b>right-side button</b> on Odak for <b>5 seconds</b>, then let go. Odak restarts.</li>
                 <li data-i18n-html>After you finish setup, watch the start-up screen: the version is in the <b>top-right corner</b>, for example <span class="fw-code">v2.9</span>.</li>
                 <li data-i18n-html>Choose the board that matches the first number:</li>
@@ -446,8 +447,9 @@
                   <option value="">Choose your board…</option>
                   <option value="v1">v1.x</option>
                   <option value="v2">v2.x</option>
+                  <option value="v2-lite">Odak Lite</option>
                 </select>
-                <span class="small text-muted" id="fw-board-hint"></span>
+                <span class="small text-muted" id="fw-board-hint">Odak Lite measures CO₂ but no dust (PM): that value is missing or always the same.</span>
               </div>
             </div>
 
@@ -736,6 +738,23 @@
         </div>
         <div class="modal-footer border-0 pt-0 px-4 pb-4">
           <button type="button" class="link-btn" id="enclosure-skip">Not now</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Asked before firmware that does not know the Odak Lite goes on an Odak that could not say its model -->
+  <div class="modal fade" id="dust-modal" tabindex="-1" aria-labelledby="dust-modal-title" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+      <div class="modal-content ml-modal">
+        <div class="modal-body p-4">
+          <h5 class="fw-semibold mb-2" id="dust-modal-title">Does the dust (PM) value on your Odak change?</h5>
+          <p class="text-muted mb-0">This firmware is not for the Odak Lite. An Odak Lite measures no dust: the value is missing, or it always stays the same, for example 0.</p>
+        </div>
+        <div class="modal-footer border-0 pt-0 px-4 pb-4">
+          <button type="button" class="btn-ml" id="dust-unsure" data-bs-dismiss="modal">Not sure</button>
+          <button type="button" class="btn-ml" id="dust-no" data-bs-dismiss="modal">No</button>
+          <button type="button" class="btn-ml primary" id="dust-yes" data-bs-dismiss="modal">Yes, install</button>
         </div>
       </div>
     </div>

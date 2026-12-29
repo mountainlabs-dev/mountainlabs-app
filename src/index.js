@@ -622,6 +622,15 @@ ipcMain.handle('select-firmware-file', async () => {
   }
 });
 
+// Which board and model the chosen file is for: { mark: { board, model, version } }, or mark null
+ipcMain.handle('inspect-firmware-file', async (event, file) => {
+  try {
+    return { success: true, mark: await firmwareUpdates.inspectFirmware(file) };
+  } catch (error) {
+    return { success: false, error: tm(error.message) };
+  }
+});
+
 // Latest firmware per board, from the firmware list (see src/firmware-updates.js)
 ipcMain.handle('firmware-manifest', async () => {
   try {
@@ -940,6 +949,16 @@ ipcMain.handle('device-rename', async (event, id, name) => {
   }
 });
 
+// The model the device reported ('STANDARD' | 'LITE')
+ipcMain.handle('device-model', async (event, id, model) => {
+  try {
+    historyDatabase().setDeviceModel(id, model);
+    return { success: true };
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+});
+
 // Removing a device deletes its records for good, so ask first (the window can't skip this)
 ipcMain.handle('device-remove', async (event, id, label, count) => {
   try {
@@ -1096,7 +1115,7 @@ function backupStatus(dir) {
 /**
  * Export a device's records as CSV, with a manifest beside it (file.manifest.json): schema, units,
  * columns, time range, the archive digest and a hash of the CSV, so the file can be read and
- * checked years later without this app. `meta` = { device, name, firmware, board }.
+ * checked years later without this app. `meta` = { device, name, model, firmware, board }.
  */
 ipcMain.handle('archive-export', async (event, meta) => {
   try {
@@ -1148,6 +1167,7 @@ ipcMain.handle('archive-export', async (event, meta) => {
       app: `Mountain Labs ${app.getVersion()}`,
       device: meta.device || null,
       name: meta.name || null,
+      model: meta.model || null,
       board: meta.board || null,
       firmware: meta.firmware || null,
       file: path.basename(result.filePath),
@@ -1155,6 +1175,8 @@ ipcMain.handle('archive-export', async (event, meta) => {
       rows: rows.length,
       columns,
       units: Object.fromEntries(columns.filter((c) => UNITS[c]).map((c) => [c, UNITS[c]])),
+      // The Odak Lite writes 0 in these columns; that is not a measurement
+      not_measured: meta.model === 'LITE' ? columns.filter((c) => ['pm1', 'pm25', 'pm10', 'voc_index'].includes(c)) : [],
       time_range: times ? [new Date(times[0] * 1000).toISOString(), new Date(times[1] * 1000).toISOString()] : null,
       seq: seqs,
       archive_digest: `sha256:${integrity.digest}`,

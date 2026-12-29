@@ -7,6 +7,7 @@
 import { t, lang, locale } from '../i18n.js';
 import { METRICS, METRIC_LEVEL, LEVELS, rate, percent, careCounts, actionInfo, startOfDay, tvocOf, iaqOf } from './insights.js';
 import { openLimits, LIMITS } from './limits.js';
+import { isLite, measures } from './models.js';
 
 const RANGES = {
   '1h': { ms: 3600e3, bucket: 0, label: 'Last hour' },
@@ -86,6 +87,7 @@ export class TodayView {
     if (!RANGES[this.range] && this.range !== 'custom') this.range = '6h';
     if (!METRICS[this.metric]) this.metric = 'iaq';
     el.metric.value = this.metric;
+    this.model = null;         // 'STANDARD' | 'LITE': which measurements there are
 
     for (const button of el.ranges.querySelectorAll('[data-range]')) {
       button.addEventListener('click', () => this.setRange(button.dataset.range));
@@ -127,6 +129,22 @@ export class TodayView {
       this.el.customStart.value = local(start);
       this.el.customEnd.value = local(end);
     }
+  }
+
+  /** The model of the shown device: what it doesn't measure is not offered. */
+  setModel(model) {
+    this.model = model;
+    for (const option of this.el.metric.options) {
+      option.hidden = !measures(model, option.value);
+      option.disabled = option.hidden;
+    }
+    this.el.metric.value = this.shownMetric;
+    this.el.metrics.classList.toggle('four', isLite(model));
+  }
+
+  /** The chosen measurement, or IAQ on an Odak that doesn't have it. */
+  get shownMetric() {
+    return measures(this.model, this.metric) ? this.metric : 'iaq';
   }
 
   /** Archive data of the shown device. */
@@ -240,7 +258,7 @@ export class TodayView {
       { metric: 'temp', label: t('Temperature'), digits: 1, unit: '°C', note: charging ? t('Charging warms Odak: may read high') : corrected ? t('Corrected for charging: {value} °C', { value: `−${num(corrected, 1)}` }) : '' },
       { metric: 'hum', label: t('Humidity'), digits: 0, unit: t('relative'), note: charging ? t('Charging warms Odak: may read low') : corrected ? t('Corrected for charging') : t('{range} is comfortable', { range: lang === 'tr' ? '%40–60' : lang === 'de' ? '40–60 %' : '40–60%' }) },
       { metric: 'pressure', label: t('Pressure'), digits: 0, unit: 'hPa', note: altitude },
-    ];
+    ].filter((c) => measures(this.model, c.metric));
     this.el.metrics.replaceChildren(...cards.map((c) => {
       const value = valueOf(now, c.metric);
       const [status, tone] = badgeFor(c.metric, value, { charging });
@@ -290,6 +308,7 @@ export class TodayView {
   /** Samples in the chosen range; long ranges are averaged into buckets. */
   chartPoints() {
     const all = this.allSamples();
+    const metric = this.shownMetric;
     let from; let to; let bucket;
     if (this.range === 'custom' && this.custom) {
       [from, to] = this.custom;
@@ -307,14 +326,14 @@ export class TodayView {
     const points = [];
     if (!bucket) {
       for (let i = lo; i < all.length && all[i].t <= to; i++) {
-        const v = valueOf(all[i], this.metric);
+        const v = valueOf(all[i], metric);
         if (v !== null) points.push({ x: all[i].t, y: v });
       }
     } else {
       let key = null; let sum = 0; let n = 0;
       const flush = () => { if (n) points.push({ x: key + bucket / 2, y: sum / n }); sum = 0; n = 0; };
       for (let i = lo; i < all.length && all[i].t <= to; i++) {
-        const v = valueOf(all[i], this.metric);
+        const v = valueOf(all[i], metric);
         if (v === null) continue;
         const k = bucket >= 86400e3 ? startOfDay(new Date(all[i].t)).getTime() : Math.floor(all[i].t / bucket) * bucket;
         if (k !== key) { flush(); key = k; }
@@ -328,7 +347,7 @@ export class TodayView {
   renderChart() {
     const el = this.el;
     if (!el.chartCanvas.offsetParent) return;   // hidden page: drawn when shown
-    const m = METRICS[this.metric];
+    const m = METRICS[this.shownMetric];
     const { points, from, to, bucket } = this.chartPoints();
     const limits = m.limits || [];
     const longRange = to - from > 2 * 86400e3;
@@ -365,7 +384,7 @@ export class TodayView {
       },
       plugins: [limitsPlugin],
     };
-    if (this.metric !== 'co2') {
+    if (this.shownMetric !== 'co2') {
       config.options.scales.y.suggestedMin = undefined;
       config.options.scales.y.suggestedMax = limits.length ? limits[limits.length - 1][0] * 1.1 : undefined;
     }

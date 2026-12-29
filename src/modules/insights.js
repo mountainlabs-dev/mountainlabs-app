@@ -141,7 +141,7 @@ export function riskLevels(s) {
 
   // Pollutants use the leaf levels (THRESHOLDS.md §5), climate the coach's own bands
   const co2 = co2Level(s.co2);
-  const pm = pmLevel(s.pm25);
+  const pm = pmLevel(s.pm25 || 0);   // no dust sensor (Odak Lite): no dust
   const vocLeaf = voc ? vocLevel(tvocOf(voc)) : 0;
 
   const allergy = Math.max(pm, pm10Level(pm10), rh > 70 ? 3 : rh > 60 ? 2 : 0, vocLeaf);
@@ -288,13 +288,13 @@ function splitCsv(line) {
 
 /**
  * Read a file people import: an Odak backup (.json with measurements, coach log and
- * plan), or a CSV / JSON history saved by this app. Returns { columns, rows, care, plan }.
+ * plan), or a CSV / JSON history saved by this app. Returns { columns, rows, care, plan, model }.
  */
 export function parseImportFile(text, fileName) {
   if (fileName.toLowerCase().endsWith('.json')) {
     const data = JSON.parse(text);
     if (data && data.format === 'odak-backup') {
-      return { columns: data.columns || [], rows: data.rows || [], care: data.care || [], plan: data.plan || null };
+      return { columns: data.columns || [], rows: data.rows || [], care: data.care || [], plan: data.plan || null, model: data.device?.model || null };
     }
     const records = Array.isArray(data) ? data : [];
     if (records.length === 0) return { columns: [], rows: [], care: [] };
